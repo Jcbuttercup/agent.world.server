@@ -14,6 +14,15 @@ answer the questions he asks you.
 
 Pure Python standard library. No dependencies except for the optional autonomous runner.
 
+## ▶ Just want to see it?
+
+1. Install [Python](https://www.python.org/downloads/) (on Windows, tick **"Add python.exe to PATH"**).
+2. Download this project (green **Code** button → **Download ZIP**) and unzip it.
+3. **Double-click** `Play Agent World (Windows).bat` or `Play Agent World (Mac).command`.
+   (On a Mac the first time: right-click it → **Open** → **Open**.)
+
+Your browser opens the world. Keep the little black window open while you play.
+
 ---
 
 ## Quick start with Claude Desktop

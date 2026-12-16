@@ -156,7 +156,22 @@ def main(argv=None):
     p.add_argument("--creative", action="store_true", help="everyone gets infinite materials")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=int(os.environ.get("AGENTWORLD_PORT", 8765)))
+    p.add_argument("--open", action="store_true", help="open the viewer in your web browser")
     args = p.parse_args(argv)
+    url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}/"
+
+    # Already running (e.g. Claude started it)? Then just show it instead of starting a second copy.
+    try:
+        import urllib.request
+        with urllib.request.urlopen(url + "api/health", timeout=1.5) as r:
+            if json.loads(r.read()).get("ok"):
+                print(f"Agent World is already running at {url}")
+                if args.open:
+                    import webbrowser
+                    webbrowser.open(url)
+                return
+    except OSError:
+        pass
 
     world = World(args.world, seed=args.seed, creative=args.creative)
     if args.creative:
@@ -167,7 +182,11 @@ def main(argv=None):
     srv = ThreadingHTTPServer((args.host, args.port), make_handler(world))
     world.outside.viewer_url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}"
     print(f"Agent World (seed {world.seed}{', creative' if world.creative else ''}), saved to {os.path.abspath(args.world)}")
-    print(f"Watch and play at http://{args.host}:{args.port}/")
+    print(f"Watch and play at {url}")
+    print("Keep this window open while you play. Close it (or press Ctrl+C) to stop; the world is saved.")
+    if args.open:
+        import webbrowser
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
