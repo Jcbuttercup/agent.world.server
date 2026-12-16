@@ -45,11 +45,13 @@
   #modal h2 { margin:0 0 4px; font-size:16px; } #modal p { color:var(--dim); margin:0 0 12px; }
   #modal label { display:block; font-size:12px; color:var(--dim); margin:10px 0 4px; }
   #modal input, #modal textarea, #modal select { width:100%; }
+  #modal label.toggle { display:flex; color:var(--text); font-size:13px; } #modal label.toggle input { width:auto; }
+  #modal .box { max-height:90vh; overflow-y:auto; }
   .row { display:flex; gap:6px; margin-bottom:6px; } .row select { flex:1; } .row input { width:80px !important; flex:none; }
   .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
   aside { width:360px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
   #tabs { display:flex; border-bottom:1px solid var(--line); }
-  #tabs button { flex:1; border:none; border-radius:0; background:none; padding:11px 4px; color:var(--dim); border-bottom:2px solid transparent; }
+  #tabs button { flex:1; border:none; border-radius:0; background:none; padding:11px 2px; white-space:nowrap; color:var(--dim); border-bottom:2px solid transparent; }
   #tabs button.on { color:var(--text); border-bottom-color:var(--accent); box-shadow:none; }
   .badge { background:var(--accent); color:#1b1406; border-radius:9px; padding:0 6px; font-size:11px; font-weight:700; margin-left:4px; }
   .pane { flex:1; overflow-y:auto; padding:12px 14px; display:none; min-height:0; }
@@ -63,6 +65,13 @@
   .btns { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; } .btns button { padding:4px 9px; font-size:12px; }
   .q { border-left:3px solid var(--accent); } .q.done { border-left-color:var(--line); opacity:.8; }
   .q textarea { width:100%; margin-top:8px; min-height:54px; resize:vertical; }
+  .wish { border-color:#f2c46d55; } .wish .spec { display:flex; gap:10px; align-items:center; margin:8px 0; }
+  .wish .big { width:40px; height:40px; border-radius:8px; display:grid; place-items:center; font-size:22px; flex:none; }
+  .form label { display:block; margin:10px 0 3px; font-size:12px; color:var(--dim); } .form input[type=text], .form input[type=email], .form input[type=password], .form input[type=number], .form select, .form textarea { width:100%; }
+  .form .two { display:flex; gap:8px; } .form .two > * { flex:1; } label.toggle, .form label.toggle { display:flex; gap:8px; align-items:center; margin:8px 0; cursor:pointer; font-size:13px; color:var(--text); }
+  label.toggle input { width:auto !important; margin:0; flex:none; }
+  .form input[type=color] { width:100%; height:36px; padding:3px; }
+  .log a { color:var(--text); } .log .ev small { color:var(--dim); }
   .ev { padding:5px 0; border-bottom:1px solid var(--line); }
   .ev .t { color:var(--dim); font-size:11px; }
   .ev.say { color:#ffe3a3; } .ev.discover { color:#c3b3ff; } .ev.build { color:#a7e0b5; } .ev.landmark { color:#8fd3ff; }
@@ -104,11 +113,13 @@
     <button data-pane="people" class="on">Residents</button>
     <button data-pane="inbox">Inbox<span id="inboxBadge"></span></button>
     <button data-pane="chronicle">Chronicle</button>
+    <button data-pane="outside" title="Internet and email for residents">Outside</button>
     <button data-pane="help">Help</button>
   </div>
   <div class="pane on" id="people"></div>
   <div class="pane" id="inbox"></div>
   <div class="pane" id="chronicle"></div>
+  <div class="pane" id="outside"></div>
   <div class="pane" id="help">
     <h4>Watching</h4>
     <ul><li>Drag to pan, scroll to zoom, pick someone to follow.</li><li>Hover any tile to see what it is, what a sign says, or what's inside a gift.</li></ul>
@@ -174,7 +185,8 @@ addEventListener("resize", resize);
 
 // ------------------------------------------------------------------ networking
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-AgentWorld": "viewer" }, body: JSON.stringify(body) }
+                                   : { headers: { "X-AgentWorld": "viewer" } });
   return r.json();
 }
 async function act(tool, args = {}, quiet = false) {
@@ -262,6 +274,13 @@ function feature(c, f, X, Y, t, n) {
 }
 function block(c, b, X, Y, t, n) {
   const col = BLOCK[b] || "#ccc"; c.fillStyle = col;
+  const cb = catalog && catalog.blocks[b];
+  if (cb && cb.custom) {   // a wish the Watcher granted
+    c.beginPath(); if (cb.solid) c.roundRect(X + t * .06, Y + t * .06, t * .88, t * .88, t * .14); else c.roundRect(X + t * .18, Y + t * .18, t * .64, t * .64, t * .3); c.fill();
+    c.fillStyle = "rgba(255,255,255,.18)"; c.fillRect(X + t * .12, Y + t * .1, t * .76, t * .1);
+    const sym = cb.symbol || cb.glyph; c.textAlign = "center"; c.textBaseline = "middle"; c.font = `${cb.symbol ? "" : "bold "}${t * .56}px ui-sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"`;
+    c.fillStyle = "rgba(0,0,0,.55)"; c.fillText(sym, X + t / 2, Y + t * .54); c.textBaseline = "alphabetic"; return;
+  }
   const inset = k => c.fillRect(X + t * k, Y + t * k, t * (1 - 2 * k), t * (1 - 2 * k));
   switch (b) {
     case "floor": case "path": c.fillRect(X, Y, t + .6, t + .6); c.strokeStyle = "rgba(0,0,0,.15)"; c.lineWidth = 1; c.strokeRect(X + .5, Y + .5, t - 1, t - 1); break;
@@ -417,25 +436,108 @@ async function loadInbox() {
   document.title = open.length ? `(${open.length}) Agent World` : "Agent World";
   const fresh = open.filter(q => !seenQ.has(q.id));
   if (fresh.length) { chime(); fresh.forEach(q => { seenQ.add(q.id);
-      if ("Notification" in window && Notification.permission === "granted") new Notification(q.kind === "bell" ? "🔔 A bell rang" : `${q.agent} asks…`, { body: q.text }); });
+      if ("Notification" in window && Notification.permission === "granted") new Notification({ bell: "🔔 A bell rang", email: `✉ A letter from ${q.agent}`, wish: `✨ ${q.agent} made a wish` }[q.kind] || `${q.agent} asks…`, { body: q.subject || q.text }); });
     localStorage.setItem("aw_seenq", JSON.stringify([...seenQ].slice(-300))); }
+  if (catalog && box.questions.some(q => q.kind === "wish" && q.spec && q.answer && q.answer.startsWith("✨") && !catalog.blocks[q.spec.name])) loadCatalog().then(drawTerrain);
   const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.q;
   if (focused) return;   // don't clobber a reply being typed
   const drafts = {}; $("inbox").querySelectorAll("textarea[data-q]").forEach(t => drafts[t.dataset.q] = t.value);
   $("inbox").innerHTML = `<div class="btns" style="margin:0 0 10px">${box.agents.map(n => `<button data-msg="${esc(n)}">✉ Message ${esc(n)}</button>`).join("")}</div>` +
-    (qs.length ? qs.map(q => `<div class="card q ${q.answer ? "done" : ""}">
-      <div class="dim small">${q.kind === "bell" ? "🔔" : "❓"} ${esc(q.agent)} · ${new Date(q.time * 1000).toLocaleString()}</div>
-      <div style="margin-top:4px">${esc(q.text)}</div>
-      ${q.answer ? `<div class="small" style="margin-top:6px;color:var(--good)">↳ ${esc(q.answer)}</div>` :
-        `<textarea data-q="${q.id}" placeholder="${q.kind === "bell" ? "Reply (arrives as a message)…" : "Your answer…"}">${esc(drafts[q.id] || "")}</textarea>
-         <div class="btns"><button class="primary" data-answer="${q.id}">Answer</button></div>`}</div>`).join("")
-      : `<p class="dim">No questions yet. When a resident uses <i>ask_human</i> or rings a bell, it lands here and you'll hear a chime.</p>`);
+    (qs.length ? qs.map(card).join("")
+      : `<p class="dim">Nothing yet. Questions, letters, wishes and bell rings from residents land here, with a chime.</p>`);
+  $("inbox").querySelectorAll("textarea[data-q]").forEach(t => t.value = drafts[t.dataset.q] || "");
+  $("inbox").querySelectorAll("[data-wish]").forEach(b => b.onclick = () => wishDecision(box.questions.find(q => q.id === +b.dataset.wish), b.dataset.act));
   $("inbox").querySelectorAll("[data-answer]").forEach(b => b.onclick = async () => {
     const t = $("inbox").querySelector(`textarea[data-q="${b.dataset.answer}"]`); if (!t.value.trim()) return;
     await api("/api/answer", { id: +b.dataset.answer, answer: t.value.trim(), by: me || "The Watcher" }); t.blur(); loadInbox(); });
   $("inbox").querySelectorAll("[data-msg]").forEach(b => b.onclick = () => messageModal(b.dataset.msg));
 }
+function card(q) {
+  const icon = { bell: "🔔", email: "✉️", wish: "✨" }[q.kind] || "❓", when = new Date(q.time * 1000).toLocaleString();
+  const head = `<div class="dim small">${icon} ${esc(q.agent)} · ${when}${q.kind === "email" ? (q.emailed ? " · emailed to you" : q.emailed === false ? " · email failed" : "") : ""}</div>`;
+  if (q.kind === "wish") { const w = q.spec;
+    return `<div class="card q wish ${q.answer ? "done" : ""}">${head}
+      <div class="spec"><div class="big" style="background:${esc(w.color)}">${esc(w.symbol || "")}</div>
+        <div><b>${esc(w.name.replace(/_/g, " "))}</b><div class="small">${esc(w.desc)}</div></div></div>
+      ${w.why ? `<div class="small"><i>“${esc(w.why)}”</i></div>` : ""}
+      <div class="small dim" style="margin-top:6px">Made from ${Object.entries(w.recipe).map(([k, v]) => `${v} ${esc(k)}`).join(", ")} → ${w.makes}
+        · ${w.solid ? "solid" : "walkable"}${w.glows ? " · glows" : ""}${w.use_text ? ` · when used: “${esc(w.use_text)}”` : ""}</div>
+      ${q.answer ? `<div class="small" style="margin-top:6px;color:var(--good)">↳ ${esc(q.answer)}</div>` :
+        `<div class="btns"><button class="primary" data-wish="${q.id}" data-act="approve">✨ Grant</button><button data-wish="${q.id}" data-act="tweak">Tweak & grant</button><button data-wish="${q.id}" data-act="decline">Decline</button></div>`}</div>`; }
+  const body = q.kind === "email" ? `<div style="margin-top:4px"><b>${esc(q.subject || "")}</b></div><div style="margin-top:4px;white-space:pre-wrap">${esc(q.text)}</div>`
+                                  : `<div style="margin-top:4px">${esc(q.text)}</div>`;
+  return `<div class="card q ${q.answer ? "done" : ""}">${head}${body}
+    ${q.answer ? `<div class="small" style="margin-top:6px;color:var(--good)">↳ ${esc(q.answer)}</div>` :
+      `<textarea data-q="${q.id}" placeholder="${q.kind === "question" ? "Your answer…" : "Reply (arrives as a message)…"}"></textarea>
+       <div class="btns"><button class="primary" data-answer="${q.id}">${q.kind === "question" ? "Answer" : "Reply"}</button></div>`}</div>`;
+}
+function wishDecision(q, how) {
+  const w = q.spec, nice = esc(w.name.replace(/_/g, " "));
+  if (how === "decline") return modal(`<h2>Decline the ${nice}?</h2><p>A kind word helps. He'll get it as a message.</p><textarea id="wreply" rows="3" placeholder="Maybe something smaller first?"></textarea>`,
+    async () => { await api("/api/wish", { id: q.id, approve: false, reply: $("wreply").value.trim(), by: me || "The Watcher" }); loadInbox(); });
+  const tweak = how === "tweak";
+  modal(`<h2>Grant the ${nice} ✨</h2><p>It becomes real for everyone: craftable from its recipe and placeable on the map.</p>
+    ${tweak ? `<div class="form"><label>Description</label><input type="text" id="wdesc" value="${esc(w.desc)}">
+      <div class="two"><div><label>Colour</label><input type="color" id="wcolor" value="${esc(w.color)}"></div><div><label>Symbol (emoji)</label><input type="text" id="wsym" maxlength="4" value="${esc(w.symbol || "")}"></div></div>
+      <label>Recipe</label><div id="wrec"></div><button type="button" id="wrecAdd">+ ingredient</button>
+      <label class="toggle"><input type="checkbox" id="wsolid" ${w.solid ? "checked" : ""}> Solid (blocks walking)</label>
+      <label class="toggle"><input type="checkbox" id="wglow" ${w.glows ? "checked" : ""}> Glows at night</label>
+      <label>When someone uses it</label><input type="text" id="wuse" value="${esc(w.use_text || "")}"></div>` : ""}
+    <label class="small dim" style="display:block;margin-top:10px">Note to ${esc(q.agent)} (optional)</label><textarea id="wreply" rows="2" placeholder="Build me something lovely with it."></textarea>`,
+    async () => {
+      const edits = tweak ? { description: $("wdesc").value, color: $("wcolor").value, symbol: $("wsym").value, ingredients: readRows("wrec"),
+                              solid: $("wsolid").checked, glows: $("wglow").checked, use_text: $("wuse").value } : null;
+      const r = await api("/api/wish", { id: q.id, approve: true, reply: $("wreply").value.trim(), by: me || "The Watcher", edits });
+      if (!r.ok) { showResult(r.text, true); return false; }
+      showResult(`✨ The ${w.name.replace(/_/g, " ")} now exists in the world.`); await loadCatalog(); drawTerrain(); buildPalette(); loadInbox(); });
+  if (tweak) { $("wrec").innerHTML = ""; const add = (item, n) => { const r = document.createElement("div"); r.className = "row";
+      r.innerHTML = `<select>${catalog.items.map(i => `<option ${i === item ? "selected" : ""}>${i}</option>`).join("")}</select><input type="number" min="1" value="${n}">`; $("wrec").append(r); };
+    Object.entries(w.recipe).forEach(([k, v]) => add(k, v)); $("wrecAdd").onclick = () => add("plank", 1); }
+}
 setInterval(loadInbox, 4000);
+
+// ------------------------------------------------------------------ the outside: internet + email
+const SMTP = { gmail: ["smtp.gmail.com", 587, "starttls"], outlook: ["smtp-mail.outlook.com", 587, "starttls"],
+  icloud: ["smtp.mail.me.com", 587, "starttls"], yahoo: ["smtp.mail.yahoo.com", 465, "ssl"] };
+const SUGGEST = ["en.wikipedia.org", "simple.wikipedia.org", "gutenberg.org", "nasa.gov", "wikihow.com", "openlibrary.org", "poets.org"];
+async function loadOutside(full) {
+  if (!$("outside").classList.contains("on")) return;
+  let o; try { o = await api("/api/outside"); } catch (e) { return; }
+  const log = o.browsing.length ? o.browsing.map(b => `<div class="ev"><a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${esc(b.title)}</a><br><small>${esc(b.agent)} · ${new Date(b.time * 1000).toLocaleString()} · ${esc(b.url.replace(/^https?:\/\//, "").slice(0, 60))}</small></div>`).join("")
+                                : `<p class="dim small">Nothing read yet.</p>`;
+  if (!full && $("olog")) { $("olog").innerHTML = log; return; }
+  const i = o.settings.internet, e = o.settings.email;
+  $("outside").innerHTML = `<div class="form">
+    <h4>🌐 The Window (internet)</h4>
+    <p class="small dim">Residents can read only the sites you list here: a domain covers its subdomains, and you can add a path like <code>github.com/anthropics</code> to narrow it. Your own computer and local network are always off-limits.</p>
+    <label class="toggle"><input type="checkbox" id="oNet" ${i.enabled ? "checked" : ""}> Let residents look through the Window</label>
+    <label>Allowed sites (one per line)</label><textarea id="oSites" rows="6">${esc(i.allowed.join("\n"))}</textarea>
+    <div class="btns" style="margin-top:4px">${SUGGEST.filter(x => !i.allowed.includes(x)).map(x => `<button class="small" data-site="${x}">+ ${x}</button>`).join("")}</div>
+    <label>Pages each resident may read per day</label><input type="number" id="oPages" min="1" value="${i.pages_per_day}">
+    <div class="btns"><button class="primary" id="oSaveNet">Save</button></div>
+    <h4 style="margin-top:22px">✉️ Email to you</h4>
+    <p class="small dim">Residents can write to you with <i>email_human</i>, and you're emailed when they make a wish. Letters always land in the Inbox tab too. Your password stays on this computer in <code>world.settings.json</code>.</p>
+    <label class="toggle"><input type="checkbox" id="oMail" ${e.enabled ? "checked" : ""}> Send residents' letters to my email</label>
+    <label>Your email address</label><input type="email" id="oTo" value="${esc(e.to)}" placeholder="you@example.com">
+    <label>Email provider</label><select id="oPreset"><option value="">Custom…</option><option value="gmail">Gmail</option><option value="outlook">Outlook / Hotmail</option><option value="icloud">iCloud</option><option value="yahoo">Yahoo</option></select>
+    <div class="two"><div><label>SMTP server</label><input type="text" id="oHost" value="${esc(e.smtp_host)}"></div><div style="flex:.45"><label>Port</label><input type="number" id="oPort" value="${e.smtp_port}"></div></div>
+    <label>Security</label><select id="oSec">${["starttls", "ssl", "none"].map(x => `<option ${x === e.security ? "selected" : ""}>${x}</option>`).join("")}</select>
+    <label>Login (usually your email address)</label><input type="text" id="oUser" value="${esc(e.username)}" autocomplete="off">
+    <label>App password</label><input type="password" id="oPass" placeholder="${e.password_set ? "•••••••• saved (type to replace)" : "app password"}" autocomplete="new-password">
+    <p class="small dim">Gmail: turn on 2-Step Verification, then create an <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App Password</a>. Don't use your normal password.</p>
+    <div class="two"><div><label>Send from (optional)</label><input type="text" id="oFrom" value="${esc(e.from)}" placeholder="same as login"></div><div style="flex:.45"><label>Emails per day</label><input type="number" id="oPer" min="0" value="${e.per_day}"></div></div>
+    <div class="btns"><button class="primary" id="oSaveMail">Save</button><button id="oTest">Send a test email</button></div>
+    <h4 style="margin-top:22px">📖 What they've been reading</h4><div class="log" id="olog">${log}</div></div>`;
+  const save = async patch => { const r = await api("/api/outside", patch); showResult(r.ok ? "Saved." : r.text, !r.ok); loadOutside(true); return r; };
+  $("outside").querySelectorAll("[data-site]").forEach(b => b.onclick = () => { $("oSites").value = ($("oSites").value.trim() + "\n" + b.dataset.site).trim(); b.remove(); });
+  $("oSaveNet").onclick = () => save({ internet: { enabled: $("oNet").checked, allowed: $("oSites").value.split(/[\s,]+/).filter(Boolean), pages_per_day: +$("oPages").value } });
+  $("oPreset").onchange = () => { const p = SMTP[$("oPreset").value]; if (!p) return; [$("oHost").value, $("oPort").value, $("oSec").value] = p; if (!$("oUser").value) $("oUser").value = $("oTo").value; };
+  const mailPatch = () => ({ email: { enabled: $("oMail").checked, to: $("oTo").value, smtp_host: $("oHost").value, smtp_port: +$("oPort").value, security: $("oSec").value,
+    username: $("oUser").value, from: $("oFrom").value, per_day: +$("oPer").value, ...($("oPass").value ? { password: $("oPass").value } : {}) } });
+  $("oSaveMail").onclick = () => save(mailPatch());
+  $("oTest").onclick = async () => { await api("/api/outside", mailPatch()); showResult("Sending…"); const r = await api("/api/outside/test_email", {}); showResult(r.text, !r.ok); };
+}
+setInterval(() => loadOutside(false), 8000);
 
 // ------------------------------------------------------------------ modals
 function modal(html, onok) {
@@ -477,9 +579,10 @@ function showResult(text, err) { const r = $("result"); r.className = "float" + 
   r.innerHTML = `<span class="x">✕</span>` + esc(text); r.querySelector(".x").onclick = () => r.style.display = "none";
   clearTimeout(showResult.t); if (text.length < 160) showResult.t = setTimeout(() => r.style.display = "none", 5000); }
 function buildPalette() {
-  const sw = k => { const b = catalog.blocks[k], col = BLOCK[k] || SPECIAL_COLOR[k] || "#888"; return `<span class="sw" style="background:${col}">${b ? esc(b.glyph) : ""}</span>`; };
+  const sw = k => { const b = catalog.blocks[k], col = BLOCK[k] || SPECIAL_COLOR[k] || "#888"; return `<span class="sw" style="background:${col}">${b ? esc(b.custom && b.symbol ? b.symbol : b.glyph) : ""}</span>`; };
   const desc = k => catalog.blocks[k] ? catalog.blocks[k].desc : catalog.specials[k];
-  $("palette").innerHTML = GROUPS.map(([g, items]) => `<h3>${g}</h3><div class="grid">${items.map(k =>
+  const customs = Object.keys(catalog.blocks).filter(k => catalog.blocks[k].custom);
+  $("palette").innerHTML = (customs.length ? GROUPS.concat([["Wished into being", customs]]) : GROUPS).map(([g, items]) => `<h3>${g}</h3><div class="grid">${items.map(k =>
     `<div class="pitem ${paintItem === k ? "sel" : ""}" data-item="${k}">${sw(k)}<div>${k.replace(/_/g, " ")}<small>${esc(desc(k) || "")}</small></div></div>`).join("")}</div>`).join("");
   $("palette").querySelectorAll(".pitem").forEach(p => p.onclick = () => { paintItem = p.dataset.item; setTool("place"); $("palette").style.display = "none"; });
 }
@@ -556,10 +659,13 @@ $("zin").onclick = () => zoom(1.25); $("zout").onclick = () => zoom(.8);
 $("home").onclick = () => { follow = ""; cam = { x: 0, y: 0 }; $("follow").value = ""; poll(); };
 $("follow").onchange = e => { follow = selected = e.target.value; poll(); };
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { document.querySelectorAll("#tabs button, .pane").forEach(x => x.classList.remove("on"));
-  b.classList.add("on"); $(b.dataset.pane).classList.add("on"); if (b.dataset.pane === "inbox") loadInbox(); });
+  b.classList.add("on"); $(b.dataset.pane).classList.add("on"); if (b.dataset.pane === "inbox") loadInbox(); if (b.dataset.pane === "outside") loadOutside(true); });
 $("notifyBtn").onclick = () => "Notification" in window && Notification.requestPermission().then(p => $("notifyBtn").textContent = p === "granted" ? "Notifications on ✓" : "Notifications blocked");
 
-(async () => { catalog = await api("/api/catalog"); resize(); await poll(); loadInbox(); requestAnimationFrame(frame);
+async function loadCatalog() { catalog = await api("/api/catalog");
+  for (const [k, b] of Object.entries(catalog.blocks)) if (b.custom) { BLOCK[k] = b.color;
+    if (b.glows) GLOW[k] = [[1, 3, 5].map(i => parseInt(b.color.slice(i, i + 2), 16)).join(","), 4]; } }
+(async () => { await loadCatalog(); resize(); await poll(); loadInbox(); requestAnimationFrame(frame);
   if (me && data && data.agents.some(a => a.name === me && a.human)) startPlaying(); })();
 </script>
 </body>

@@ -13,12 +13,18 @@ from urllib.parse import parse_qs, urlparse
 from .catalog import BLOCKS, CREATURES, FEATURES, GROUNDS, ITEM_INFO, MATERIALS
 from .tools import TOOLS, dispatch
 from .world import World
+from .errors import ActionError
+from .outside import send_email
 
 VIEWER = os.path.join(os.path.dirname(__file__), "viewer.html")
 
 
-def catalog_json():
-    return {"blocks": {k: {"glyph": v[0], "solid": v[1], "recipe": v[2], "desc": v[4]} for k, v in BLOCKS.items()},
+def catalog_json(world=None):
+    custom = world.custom_items if world else {}
+    return {"blocks": {k: {"glyph": v[0], "solid": v[1], "recipe": v[2], "desc": v[4],
+                           **({"custom": True, "color": custom[k]["color"], "symbol": custom[k].get("symbol", ""),
+                               "glows": custom[k].get("glows", False), "by": custom[k]["by"]} if k in custom else {})}
+                       for k, v in BLOCKS.items()},
             "specials": {"sapling": "plant a tree (grows in ~3 days)", "treasure": "bury items secretly for someone to dig up",
                          "dirt": "terraform: turn any tile (even water) into dirt", "sand": "terraform into sand",
                          "gravel": "terraform into gravel"},
@@ -44,7 +50,20 @@ def make_handler(world: World):
         def _body(self):
             return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
 
+        def _host_ok(self) -> bool:
+            """Refuse DNS-rebinding tricks: only answer requests addressed to this machine."""
+            if self.server.server_address[0] in ("0.0.0.0", "::"):
+                return True
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+            return host in ("127.0.0.1", "localhost", "::1", self.server.server_address[0])
+
+        def _from_viewer(self) -> bool:
+            """Watcher-only endpoints need a custom header, which other websites can't send cross-origin."""
+            return self.headers.get("X-AgentWorld") == "viewer"
+
         def do_GET(self):
+            if not self._host_ok():
+                return self._send(403, {"error": "wrong host"})
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
@@ -57,11 +76,16 @@ def make_handler(world: World):
                 if u.path == "/api/tools":
                     return self._send(200, [{"name": n, "description": d, "input_schema": s} for n, d, s in TOOLS])
                 if u.path == "/api/catalog":
-                    return self._send(200, catalog_json())
+                    return self._send(200, catalog_json(world))
                 if u.path == "/api/inbox":
                     with world.lock:
                         return self._send(200, {"questions": world.questions[-60:],
                                                 "agents": [n for n, a in world.agents.items() if not a["human"]]})
+                if u.path == "/api/outside":
+                    if not self._from_viewer():
+                        return self._send(403, {"error": "viewer only"})
+                    with world.lock:
+                        return self._send(200, {"settings": world.outside.public(), "browsing": world.browse_log[-80:][::-1]})
                 if u.path == "/api/health":
                     return self._send(200, {"ok": True, "seed": world.seed, "tick": world.tick})
                 self._send(404, {"error": "not found"})
@@ -69,7 +93,13 @@ def make_handler(world: World):
                 self._send(400, {"error": str(e)})
 
         def do_POST(self):
+            if not self._host_ok():
+                return self._send(403, {"error": "wrong host"})
             u = urlparse(self.path)
+            if u.path != "/api/act" and not self._from_viewer():
+                return self._send(403, {"ok": False, "text": "Only the viewer can do that."})
+            if "application/json" not in (self.headers.get("Content-Type") or ""):
+                return self._send(415, {"ok": False, "text": "Send JSON (Content-Type: application/json)."})
             try:
                 body = self._body()
                 if u.path == "/api/act":
@@ -84,7 +114,19 @@ def make_handler(world: World):
                 if u.path == "/api/message":
                     world.send_message(str(body["to"]), str(body["text"]), str(body.get("by") or "The Watcher")[:40])
                     return self._send(200, {"ok": True})
+                if u.path == "/api/wish":
+                    text = world.decide_wish(int(body["id"]), bool(body.get("approve")), str(body.get("reply") or ""),
+                                             str(body.get("by") or "The Watcher")[:40], body.get("edits") or None)
+                    return self._send(200, {"ok": True, "text": text})
+                if u.path == "/api/outside":
+                    return self._send(200, {"ok": True, "settings": world.outside.update(body)})
+                if u.path == "/api/outside/test_email":
+                    send_email(world.outside.cfg, "[Agent World] Test letter",
+                               "If you can read this, residents of Agent World can write to you. 🌱")
+                    return self._send(200, {"ok": True, "text": "Test email sent. Check your inbox (and spam folder)."})
                 self._send(404, {"error": "not found"})
+            except ActionError as e:
+                self._send(200, {"ok": False, "text": str(e)})
             except (ValueError, KeyError) as e:
                 self._send(400, {"ok": False, "text": f"Bad request: {e}"})
             except Exception as e:  # never take the world down over one request
@@ -123,6 +165,7 @@ def main(argv=None):
     stop = threading.Event()
     threading.Thread(target=heartbeat, args=(world, stop), daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), make_handler(world))
+    world.outside.viewer_url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}"
     print(f"Agent World (seed {world.seed}{', creative' if world.creative else ''}), saved to {os.path.abspath(args.world)}")
     print(f"Watch and play at http://{args.host}:{args.port}/")
     try:

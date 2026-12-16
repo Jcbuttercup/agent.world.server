@@ -16,6 +16,9 @@ import time
 from .catalog import *  # noqa: F401,F403  (the catalogue is the vocabulary of this module)
 from .errors import ActionError
 from .life import LifeMixin
+from .outside import Outside, settings_path_for
+from .wishes import WishMixin
+from . import catalog as _catalog
 from .lore import LEGEND, MELODIES, inscription, region_name
 from .noise import bearing, fbm, h
 from .oracle import OracleMixin
@@ -25,7 +28,7 @@ def fmt_items(d: dict) -> str:
     return ", ".join(f"{v} {k}" for k, v in sorted(d.items())) or "nothing"
 
 
-class World(LifeMixin, OracleMixin):
+class World(LifeMixin, OracleMixin, WishMixin):
     def __init__(self, path: str | None = None, seed: int | None = None, creative: bool = False):
         self.lock = threading.RLock()
         self.path = path
@@ -44,14 +47,19 @@ class World(LifeMixin, OracleMixin):
         self.last_event_slot = 0
         self.last_season = "spring"
         self.next_id = 1
+        self.custom_items: dict[str, dict] = {}   # wishes the Watcher granted
+        self.browse_log: list[dict] = []
         self._gen_cache: dict[tuple, tuple] = {}
         self.dirty = False
         if path and os.path.exists(path):
             self._load()
+        _catalog.register_custom(self.custom_items)
+        self.outside = Outside(settings_path_for(path))
 
     # ------------------------------------------------------------------ persistence
     _SAVED = ["seed", "tick", "creative", "tiles", "agents", "landmarks", "events", "event_seq", "questions",
-              "creatures", "npcs", "active", "last_event_slot", "last_season", "next_id"]
+              "creatures", "npcs", "active", "last_event_slot", "last_season", "next_id",
+              "custom_items", "browse_log"]
 
     def _load(self):
         with open(self.path) as f:
@@ -843,6 +851,9 @@ class World(LifeMixin, OracleMixin):
                 self._set(x, y, data=d)
                 self.log(name, "riddle", f"{name} guessed \"{answer[:40]}\" at a riddle stone (not quite)", x, y)
                 return "The stone stays silent. Not that. (You can try again.)"
+            if b and self.use_custom(b):
+                self.log(name, "use", f"{name} used the {b.replace('_', ' ')}", x, y)
+                return self.use_custom(b)
             if b:
                 return f"You touch the {b}. " + self.inspect(name, x, y)
             return "There's nothing to use there."
@@ -916,7 +927,7 @@ class World(LifeMixin, OracleMixin):
             for q in self.questions:
                 if q["id"] == qid:
                     q.update(answer=answer[:4000], answered_time=time.time(), answered_by=by)
-                    if q["kind"] == "bell":   # a reply to a bell arrives as a message
+                    if q["kind"] in ("bell", "email"):   # replies to bells and letters arrive as messages
                         q["delivered"] = True
                         if q["agent"] in self.agents:
                             self.agents[q["agent"]]["inbox"].append({"from": by, "text": answer[:4000], "time": time.time(), "read": False})

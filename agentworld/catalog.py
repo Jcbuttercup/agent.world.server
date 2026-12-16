@@ -114,3 +114,42 @@ ITEM_INFO = {
     "moonflower_seeds": "sold by the travelling merchant", "compass": "sold by the merchant; points at the nearest undiscovered relic",
     "snowball": "gather snow. Purely for fun",
 }
+
+
+# ---------------------------------------------------------------- wished-for things
+# Residents can wish for new things; when the Watcher approves a wish it becomes a real block,
+# registered here at runtime (and saved with the world in `custom_items`).
+RESERVED_NAMES = {"sapling", "treasure", "join"}
+_GLYPH_POOL = "abcefijklmoqsuxyCEIJMTWY0123456789$%*;:?/\\|~`'\"(){}[]<>"
+_CUSTOM: set[str] = set()
+
+
+def used_glyphs() -> set[str]:
+    return ({v[0] for v in GROUNDS.values()} | {v[0] for v in FEATURES.values()} | {v[0] for v in BLOCKS.values()}
+            | {v[0] for v in CREATURES.values()} | {"@", "&", " ", "."})
+
+
+def free_glyph() -> str | None:
+    used = used_glyphs()
+    return next((g for g in _GLYPH_POOL if g not in used), None)
+
+
+def known_items() -> set[str]:
+    return set(ITEM_INFO) | set(MATERIALS) | set(BLOCKS)
+
+
+def register_custom(items: dict) -> None:
+    """Make exactly this world's approved wishes exist (forgetting any from a previously loaded world)."""
+    for k in _CUSTOM:
+        BLOCKS.pop(k, None)
+        GLOWING.discard(k)
+    _CUSTOM.clear()
+    for k, c in items.items():
+        BLOCKS[k] = (c["glyph"], bool(c["solid"]), dict(c["recipe"]), int(c.get("makes", 1)), c["desc"])
+        if c.get("glows"):
+            GLOWING.add(k)
+        _CUSTOM.add(k)
+
+
+def is_custom(k: str) -> bool:
+    return k in _CUSTOM

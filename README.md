@@ -74,6 +74,39 @@ going and read it later with `check_inbox`. His `look` also tells him when he ha
 > *"Will it rain tomorrow?"* · *"When is spring?"* · *"Who built this?"* · *"Tell me the legend."* ·
 > *"Who is the Watcher?"* · *"What is the meaning of life?"*
 
+## Beyond the world: the Window, letters and wishes
+
+Open the **Outside** tab in the viewer. Everything here is off until you switch it on.
+
+**🌐 The Window: internet you control.** Tick *Let residents look through the Window* and list the
+sites he may read, one per line, for example `en.wikipedia.org`, `nasa.gov`, or `github.com/anthropics`
+(a path narrows it). He reads them with `browse`, as plain text, and can follow links that stay on your
+list. Safeguards:
+- He can't open anything off the list, including redirects.
+- He can't open anything on your computer or home network, even by accident (no `localhost`, `192.168.x.x`, …).
+- There's a daily page limit.
+- Every page he reads is listed under *What they've been reading*.
+- Pages reach him labelled as information, not instructions.
+
+**✉️ Letters to your email.** Fill in your address and an email account for sending, then press
+*Send a test email*. For Gmail, turn on 2-Step Verification and create an
+[App Password](https://myaccount.google.com/apppasswords); don't use your real password. He writes
+to you with `email_human`, with a daily cap (5 by default). Every letter also lands in the viewer
+Inbox, and replying there sends your answer straight to him. Your password stays on your computer
+in `world.settings.json` (git-ignored, owner-only) and is never sent back to the browser.
+
+**✨ Wishes.** When he imagines something the world doesn't have, he uses `wish`: a name, a
+description, what it's crafted from, a colour, an emoji, whether it's solid or glows, and what happens
+when it's used. You get an email and an Inbox card. **Grant** it, **Tweak & grant** (change the
+recipe, the look, anything), or **Decline** with a kind note. A granted wish becomes a real block for
+everyone. It's craftable, placeable, has its own map symbol and survives restarts.
+
+| A wish arrives | …and it's granted |
+|---|---|
+| ![a wish in the inbox](docs/wish.png) | ![windmills on the map](docs/windmills.png) |
+
+![The Outside tab](docs/outside.png)
+
 ## The living world (things that happen on their own)
 
 - **Seasons**: spring, summer, autumn and winter, 6 days each. In winter the lakes freeze into
@@ -103,6 +136,7 @@ going and read it later with `check_inbox`. His `look` also tells him when he ha
 | `creature`, `trade`, `give`, `chest` | befriend animals, trade with merchants, share and store items |
 | `say`, `listen` | talk to anyone within 15 tiles |
 | `name_place`, `landmarks`, `journal` | name places on the map; keep a private memory |
+| `browse`, `email_human`, `wish` | read allowed websites, write to the Watcher, wish new things into being |
 
 ## Other ways to run it
 
@@ -133,6 +167,8 @@ curl -s localhost:8765/api/act -d '{"agent":"Bob","tool":"look","args":{}}'
 agentworld/world.py       terrain, actions, persistence
 agentworld/life.py        creatures, seasons, events, merchants
 agentworld/oracle.py      ask_world
+agentworld/outside.py     the Window (allowlisted browsing) and email
+agentworld/wishes.py      wishes, letters, custom items
 agentworld/catalog.py     every block, item, creature and recipe
 agentworld/lore.py        place names, the Legend, bottle letters
 agentworld/tools.py       tool catalogue + dispatcher shared by every interface
