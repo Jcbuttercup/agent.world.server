@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "agent-world": {
+      "command": "python3",
+      "args": ["agentworld_mcp.py"],
+      "env": { "AGENTWORLD_AGENT": "Claude" }
+    }
+  }
+}

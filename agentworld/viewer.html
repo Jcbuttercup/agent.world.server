@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent World</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b35; --text:#d9dde6; --dim:#8a93a6; --accent:#f2c46d; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; display:flex; height:100vh; overflow:hidden; }
+  #stage { flex:1; position:relative; overflow:hidden; cursor:grab; }
+  #stage.drag { cursor:grabbing; }
+  canvas { display:block; }
+  #hud { position:absolute; top:12px; left:12px; background:rgba(15,17,21,.82); border:1px solid var(--line); border-radius:10px; padding:8px 12px; backdrop-filter:blur(4px); }
+  #hud .big { font-size:15px; font-weight:600; }
+  #hud .dim { color:var(--dim); }
+  #tip { position:absolute; pointer-events:none; background:rgba(15,17,21,.92); border:1px solid var(--line); border-radius:8px; padding:6px 9px; max-width:280px; display:none; white-space:pre-wrap; }
+  #controls { position:absolute; bottom:12px; left:12px; display:flex; gap:6px; }
+  button, select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover, select:hover { border-color:#3a4150; }
+  aside { width:340px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  aside h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:14px 14px 6px; font-weight:600; }
+  .section { padding:0 14px; }
+  .agent { border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:8px; cursor:pointer; }
+  .agent.sel { border-color:var(--accent); }
+  .agent .name { font-weight:600; display:flex; align-items:center; gap:6px; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .agent .inv, .agent .j { color:var(--dim); font-size:12px; margin-top:3px; }
+  .agent .j { font-style:italic; color:#b9c0cf; }
+  #feed { flex:1; overflow-y:auto; padding:0 14px 14px; min-height:0; }
+  .ev { padding:5px 0; border-bottom:1px solid var(--line); }
+  .ev .t { color:var(--dim); font-size:11px; }
+  .ev.say { color:#ffe3a3; } .ev.discover { color:#b6a3ff; } .ev.build { color:#a7e0b5; } .ev.landmark { color:#8fd3ff; } .ev.write { color:#f5b2c8; }
+  #empty { color:var(--dim); padding:8px 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div id="hud"><div class="big" id="region">…</div><div class="dim" id="clock">connecting…</div></div>
+  <div id="tip"></div>
+  <div id="controls">
+    <select id="follow"><option value="">Free camera</option></select>
+    <button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button>
+    <button id="home" title="Back to origin">Origin</button>
+  </div>
+</div>
+<aside>
+  <h2>Residents</h2>
+  <div class="section" id="agents"><div id="empty">No one yet. Connect an agent and it will appear here.</div></div>
+  <h2>Chronicle</h2>
+  <div id="feed"></div>
+</aside>
+<script>
+const COLORS = {
+  ground: { deep_water:"#1d3b63", water:"#2f6aa1", sand:"#d9c48f", grass:"#5f9b4c", dirt:"#8a6a45", snow:"#e9eef3", gravel:"#8b8f93" },
+  block:  { wood_wall:"#8b5a2b", stone_wall:"#9aa0a6", brick_wall:"#a8503c", glass:"#bfe6f5", door:"#c08a4a", floor:"#c9a171",
+            path:"#b8b2a6", bridge:"#9b6b3d", fence:"#7a5230", lamp:"#ffd36b", crystal_lamp:"#b9a2ff", garden:"#6b4a2b",
+            garden_ripe:"#6b4a2b", bed:"#d06b6b", table:"#a0703f", bench:"#a0703f", chest:"#b07b2c", sign:"#d8b47a",
+            statue:"#cfd3d8", fountain:"#7fb7e0", flower_pot:"#c4693f", banner:"#e05a7a" },
+};
+const GLOW = { lamp:["255,211,107",4], crystal_lamp:["185,162,255",6], crystal:["170,150,255",2.5], fountain:["127,183,224",2] };
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let T = 16, cam = { x: 0, y: 0 }, data = null, follow = "", selected = "", lastEvent = 0;
+
+function resize() { const s = document.getElementById("stage"); cv.width = s.clientWidth * devicePixelRatio; cv.height = s.clientHeight * devicePixelRatio;
+  cv.style.width = s.clientWidth + "px"; cv.style.height = s.clientHeight + "px"; draw(); }
+addEventListener("resize", resize);
+
+function viewRect() { const w = Math.ceil(cv.width / devicePixelRatio / T) + 2, h = Math.ceil(cv.height / devicePixelRatio / T) + 2;
+  return { x0: Math.floor(cam.x - w / 2), y0: Math.floor(cam.y - h / 2), w, h }; }
+
+async function poll() {
+  try {
+    if (follow && data) { const a = data.agents.find(a => a.name === follow); if (a) { cam.x = a.x + .5; cam.y = a.y + .5; } }
+    const r = viewRect();
+    const res = await fetch(`/api/view?x0=${r.x0}&y0=${r.y0}&w=${r.w}&h=${r.h}`);
+    data = await res.json(); draw(); side();
+  } catch (e) { document.getElementById("clock").textContent = "world server not reachable…"; }
+  setTimeout(poll, 900);
+}
+
+function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+
+function draw() {
+  if (!data) return;
+  const dpr = devicePixelRatio, t = T * dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#0f1115"; ctx.fillRect(0, 0, cv.width, cv.height);
+  const ox = cv.width / 2 - (cam.x - data.x0) * t, oy = cv.height / 2 - (cam.y - data.y0) * t;
+  const glows = [];
+  for (let j = 0; j < data.h; j++) for (let i = 0; i < data.w; i++) {
+    const [g, f, b, u] = data.grid[j][i], X = ox + i * t, Y = oy + j * t, wx = data.x0 + i, wy = data.y0 + j, n = hash(wx, wy);
+    ctx.fillStyle = COLORS.ground[g] || "#444"; ctx.fillRect(X, Y, t + .5, t + .5);
+    if ((g === "grass" || g === "sand") && n < .3) { ctx.fillStyle = "rgba(0,0,0,.06)"; ctx.fillRect(X + n * t * .7, Y + (1 - n) * t * .6, t * .15, t * .15); }
+    if (g === "water" || g === "deep_water") { ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.fillRect(X + t * .2, Y + t * (.3 + n * .4), t * .4, Math.max(1, t * .06)); }
+    if (f && !b) feature(f, X, Y, t, n);
+    if (u) block(u, X, Y, t, n);
+    if (b) block(b, X, Y, t, n);
+    const gl = GLOW[b] || GLOW[f]; if (gl) glows.push([X + t / 2, Y + t / 2, gl]);
+  }
+  // landmarks
+  for (const [name, l] of Object.entries(data.landmarks || {})) {
+    const X = ox + (l.x - data.x0 + .5) * t, Y = oy + (l.y - data.y0 + .5) * t;
+    ctx.fillStyle = "#8fd3ff"; ctx.beginPath(); ctx.moveTo(X, Y - t * .9); ctx.lineTo(X + t * .5, Y - t * .6); ctx.lineTo(X, Y - t * .3); ctx.fill();
+    ctx.fillRect(X - 1 * dpr, Y - t * .9, 1.5 * dpr, t * .9);
+    label(name, X, Y - t * 1.05, "#8fd3ff");
+  }
+  // night
+  const light = data.time.light, weather = data.time.weather;
+  if (light < 1) {
+    ctx.fillStyle = `rgba(8,12,35,${(1 - light) * .8})`; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.globalCompositeOperation = "lighter";
+    for (const [x, y, [rgb, r]] of glows) { const R = r * t; const gr = ctx.createRadialGradient(x, y, 0, x, y, R);
+      gr.addColorStop(0, `rgba(${rgb},${.55 * (1 - light)})`); gr.addColorStop(1, `rgba(${rgb},0)`); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); }
+    ctx.globalCompositeOperation = "source-over";
+  }
+  if (weather === "fog") { ctx.fillStyle = "rgba(200,205,215,.25)"; ctx.fillRect(0, 0, cv.width, cv.height); }
+  if (weather === "rain") { ctx.strokeStyle = "rgba(170,200,255,.25)"; ctx.lineWidth = dpr; const s = Date.now() / 40;
+    for (let k = 0; k < 140; k++) { const x = (hash(k, 1) * cv.width + s * 3) % cv.width, y = (hash(k, 2) * cv.height + s * 9) % cv.height; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3 * dpr, y + 9 * dpr); ctx.stroke(); } }
+  // agents
+  for (const a of data.agents) {
+    const X = ox + (a.x - data.x0 + .5) * t, Y = oy + (a.y - data.y0 + .5) * t;
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(X, Y + t * .35, t * .35, t * .12, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = a.color; ctx.strokeStyle = a.name === selected ? "#f2c46d" : "#111"; ctx.lineWidth = 2 * dpr;
+    ctx.beginPath(); ctx.arc(X, Y, t * .38, 0, 7); ctx.fill(); ctx.stroke();
+    label(a.name, X, Y - t * .7, "#fff");
+  }
+  const placed = [];
+  for (const a of data.agents) if (a.said && data.time.tick - a.said_tick < 40) {
+    const x = ox + (a.x - data.x0 + .5) * t; let y = oy + (a.y - data.y0 + .5) * t - t * 1.2;
+    const w = Math.min(a.said.length, 60) * 7 * dpr + 14 * dpr, h = 28 * dpr;
+    while (placed.some(r => Math.abs(r.x - x) < (r.w + w) / 2 && Math.abs(r.y - y) < h)) y -= h;
+    placed.push({ x, y, w }); bubble(a.said, x, y);
+  }
+}
+function feature(f, X, Y, t, n) {
+  const c = (col, x, y, r) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + x * t, Y + y * t, r * t, 0, 7); ctx.fill(); };
+  switch (f) {
+    case "tree": c("#2f5e2a", .5, .55, .42); c("#3c7a34", .45, .45, .3); break;
+    case "pine": ctx.fillStyle = "#24503a"; ctx.beginPath(); ctx.moveTo(X + t * .5, Y + t * .05); ctx.lineTo(X + t * .9, Y + t * .9); ctx.lineTo(X + t * .1, Y + t * .9); ctx.fill(); break;
+    case "rock": c("#7d8288", .5, .55, .36); c("#959aa0", .42, .45, .18); break;
+    case "mountain": ctx.fillStyle = "#6c6f74"; ctx.fillRect(X, Y, t + .5, t + .5); ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(X, Y, t, t * .25 * n); break;
+    case "flowers": ["#f6d55c", "#ed6a9a", "#fff"].forEach((col, k) => c(col, .25 + k * .25, .3 + hash(k, n * 99) * .4, .09)); break;
+    case "berry_bush": c("#3b6b2e", .5, .55, .35); c("#c2384b", .4, .5, .08); c("#c2384b", .6, .62, .08); break;
+    case "reeds": ctx.strokeStyle = "#a6b86b"; ctx.lineWidth = t * .07; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(X + t * (.3 + k * .2), Y + t * .9); ctx.lineTo(X + t * (.25 + k * .22), Y + t * .2); ctx.stroke(); } break;
+    case "crystal": ctx.fillStyle = "#a998ff"; ctx.beginPath(); ctx.moveTo(X + t * .5, Y + t * .08); ctx.lineTo(X + t * .78, Y + t * .5); ctx.lineTo(X + t * .5, Y + t * .92); ctx.lineTo(X + t * .22, Y + t * .5); ctx.fill(); break;
+    case "ruin_wall": ctx.fillStyle = "#77736a"; ctx.fillRect(X + t * .08, Y + t * .2 * n, t * .84, t * (.8 - .2 * n)); break;
+    case "relic": c("#f2c46d", .5, .5, .22); c("#fff3c4", .5, .5, .1); break;
+  }
+}
+function block(b, X, Y, t, n) {
+  const col = COLORS.block[b] || "#ccc"; ctx.fillStyle = col;
+  const inset = (k) => ctx.fillRect(X + t * k, Y + t * k, t * (1 - 2 * k), t * (1 - 2 * k));
+  switch (b) {
+    case "floor": case "path": ctx.fillRect(X, Y, t + .5, t + .5); ctx.strokeStyle = "rgba(0,0,0,.15)"; ctx.lineWidth = 1; ctx.strokeRect(X + .5, Y + .5, t - 1, t - 1); break;
+    case "bridge": ctx.fillRect(X, Y + t * .1, t + .5, t * .8); ctx.fillStyle = "rgba(0,0,0,.25)"; for (let k = 1; k < 4; k++) ctx.fillRect(X + k * t / 4, Y + t * .1, 1, t * .8); break;
+    case "glass": ctx.globalAlpha = .7; ctx.fillRect(X, Y, t + .5, t + .5); ctx.globalAlpha = 1; break;
+    case "lamp": case "crystal_lamp": ctx.fillStyle = "#555"; ctx.fillRect(X + t * .45, Y + t * .4, t * .1, t * .5); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + t / 2, Y + t * .35, t * .2, 0, 7); ctx.fill(); break;
+    case "garden": case "garden_ripe": ctx.fillRect(X, Y, t + .5, t + .5); ctx.fillStyle = b === "garden_ripe" ? "#d64560" : "#7bbd5a";
+      for (let k = 0; k < 4; k++) ctx.fillRect(X + t * (.15 + (k % 2) * .45), Y + t * (.15 + Math.floor(k / 2) * .45), t * .25, t * .25); break;
+    case "sign": case "banner": inset(.25); ctx.fillStyle = "#5a3d1e"; ctx.fillRect(X + t * .47, Y + t * .7, t * .06, t * .3); break;
+    case "fence": ctx.fillRect(X, Y + t * .4, t + .5, t * .15); ctx.fillRect(X + t * .1, Y + t * .2, t * .12, t * .6); ctx.fillRect(X + t * .78, Y + t * .2, t * .12, t * .6); break;
+    case "fountain": inset(.06); ctx.fillStyle = "#cfd3d8"; ctx.beginPath(); ctx.arc(X + t / 2, Y + t / 2, t * .18, 0, 7); ctx.fill(); break;
+    default: ctx.fillRect(X, Y, t + .5, t + .5); ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.fillRect(X, Y, t, t * .18);
+      if (b.endsWith("wall")) { ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(X, Y + t * .5, t, 1); }
+  }
+}
+function label(s, x, y, col) { const dpr = devicePixelRatio; ctx.font = `${11 * dpr}px ui-sans-serif, system-ui`; ctx.textAlign = "center";
+  ctx.lineWidth = 3 * dpr; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.strokeText(s, x, y); ctx.fillStyle = col; ctx.fillText(s, x, y); }
+function bubble(s, x, y) { const dpr = devicePixelRatio; s = s.length > 60 ? s.slice(0, 57) + "…" : s; ctx.font = `${12 * dpr}px ui-sans-serif, system-ui`;
+  const w = ctx.measureText(s).width + 14 * dpr, h = 22 * dpr; ctx.fillStyle = "rgba(255,250,235,.95)";
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, 8 * dpr); ctx.fill(); ctx.beginPath(); ctx.moveTo(x - 5 * dpr, y); ctx.lineTo(x, y + 6 * dpr); ctx.lineTo(x + 5 * dpr, y); ctx.fill();
+  ctx.fillStyle = "#222"; ctx.textAlign = "center"; ctx.fillText(s, x, y - 7 * dpr); }
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function side() {
+  const ti = data.time;
+  document.getElementById("region").textContent = data.region.replace(/^the /, "The ");
+  document.getElementById("clock").textContent = `Day ${ti.day} · ${String(ti.hour).padStart(2, "0")}:00 · ${ti.phase} · ${ti.weather}${data.creative ? " · creative" : ""}`;
+  const sel = document.getElementById("follow");
+  for (const a of data.agents) if (![...sel.options].some(o => o.value === a.name)) sel.add(new Option(`Follow ${a.name}`, a.name));
+  const el = document.getElementById("agents");
+  if (data.agents.length) el.innerHTML = data.agents.map(a => {
+    const inv = Object.entries(a.inventory).map(([k, v]) => `${v} ${k}`).join(", ") || "empty-handed";
+    const j = a.journal.length ? a.journal[a.journal.length - 1].text : "";
+    return `<div class="agent ${a.name === selected ? "sel" : ""}" data-n="${esc(a.name)}"><div class="name"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}
+      <span style="color:var(--dim);font-weight:400">(${a.x}, ${a.y})</span></div>
+      <div class="inv">${esc(inv)}</div><div class="inv">${a.stats.steps} steps · ${a.stats.built} built · ${a.discoveries} relics</div>
+      ${j ? `<div class="j">“${esc(j.length > 160 ? j.slice(0, 157) + "…" : j)}”</div>` : ""}</div>`; }).join("");
+  el.querySelectorAll(".agent").forEach(d => d.onclick = () => { selected = follow = d.dataset.n; sel.value = follow; });
+  const feed = document.getElementById("feed");
+  const evs = data.events.slice().reverse();
+  feed.innerHTML = evs.map(e => `<div class="ev ${e.kind}"><div class="t">day ${Math.floor(e.tick / 240) + 1} · tick ${e.tick}</div>${esc(e.text)}</div>`).join("");
+}
+
+// interaction
+const stage = document.getElementById("stage"), tip = document.getElementById("tip");
+let drag = null;
+stage.onmousedown = e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; stage.classList.add("drag"); };
+addEventListener("mouseup", () => { drag = null; stage.classList.remove("drag"); });
+stage.onmousemove = e => {
+  if (drag) { cam.x = drag.cx - (e.clientX - drag.x) / T; cam.y = drag.cy - (e.clientY - drag.y) / T; follow = ""; document.getElementById("follow").value = ""; draw(); tip.style.display = "none"; return; }
+  if (!data) return;
+  const r = stage.getBoundingClientRect(), wx = Math.floor(cam.x + (e.clientX - r.left - r.width / 2) / T), wy = Math.floor(cam.y + (e.clientY - r.top - r.height / 2) / T);
+  const j = wy - data.y0, i = wx - data.x0; if (!data.grid[j] || !data.grid[j][i]) return;
+  const [g, f, b] = data.grid[j][i]; const s = data.signs.find(s => s.x === wx && s.y === wy); const a = data.agents.find(a => a.x === wx && a.y === wy);
+  tip.textContent = `(${wx}, ${wy})  ${a ? a.name + " · " : ""}${(b || f || g).replace("_", " ")}${s ? `\n“${s.text}”` : ""}`;
+  tip.style.display = "block"; tip.style.left = (e.clientX - r.left + 14) + "px"; tip.style.top = (e.clientY - r.top + 14) + "px";
+};
+stage.onmouseleave = () => tip.style.display = "none";
+stage.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); };
+function zoom(k) { T = Math.max(5, Math.min(48, T * k)); draw(); }
+document.getElementById("zin").onclick = () => zoom(1.25);
+document.getElementById("zout").onclick = () => zoom(.8);
+document.getElementById("home").onclick = () => { follow = ""; cam = { x: 0, y: 0 }; document.getElementById("follow").value = ""; };
+document.getElementById("follow").onchange = e => { follow = selected = e.target.value; };
+resize(); poll();
+</script>
+</body>
+</html>
