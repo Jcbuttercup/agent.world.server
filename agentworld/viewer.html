@@ -5,216 +5,562 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent World</title>
 <style>
-  :root { --bg:#0f1115; --panel:#171a21; --line:#262b35; --text:#d9dde6; --dim:#8a93a6; --accent:#f2c46d; }
+  :root { --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a303b; --text:#d9dde6; --dim:#8a93a6; --accent:#f2c46d; --good:#8fd19e; --bad:#f08a8a; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; display:flex; height:100vh; overflow:hidden; }
-  #stage { flex:1; position:relative; overflow:hidden; cursor:grab; }
-  #stage.drag { cursor:grabbing; }
+  #stage { flex:1; position:relative; overflow:hidden; cursor:grab; user-select:none; }
+  #stage.drag { cursor:grabbing; } #stage.playing { cursor:crosshair; }
   canvas { display:block; }
-  #hud { position:absolute; top:12px; left:12px; background:rgba(15,17,21,.82); border:1px solid var(--line); border-radius:10px; padding:8px 12px; backdrop-filter:blur(4px); }
-  #hud .big { font-size:15px; font-weight:600; }
-  #hud .dim { color:var(--dim); }
-  #tip { position:absolute; pointer-events:none; background:rgba(15,17,21,.92); border:1px solid var(--line); border-radius:8px; padding:6px 9px; max-width:280px; display:none; white-space:pre-wrap; }
-  #controls { position:absolute; bottom:12px; left:12px; display:flex; gap:6px; }
-  button, select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; cursor:pointer; }
-  button:hover, select:hover { border-color:#3a4150; }
-  aside { width:340px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
-  aside h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:14px 14px 6px; font-weight:600; }
-  .section { padding:0 14px; }
-  .agent { border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:8px; cursor:pointer; }
-  .agent.sel { border-color:var(--accent); }
-  .agent .name { font-weight:600; display:flex; align-items:center; gap:6px; }
-  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
-  .agent .inv, .agent .j { color:var(--dim); font-size:12px; margin-top:3px; }
-  .agent .j { font-style:italic; color:#b9c0cf; }
-  #feed { flex:1; overflow-y:auto; padding:0 14px 14px; min-height:0; }
+  .float { position:absolute; background:rgba(15,17,21,.86); border:1px solid var(--line); border-radius:10px; backdrop-filter:blur(4px); }
+  #hud { top:12px; left:12px; padding:8px 12px; }
+  #hud .big { font-size:15px; font-weight:600; } #hud .dim { color:var(--dim); }
+  #tip { position:absolute; pointer-events:none; background:rgba(15,17,21,.94); border:1px solid var(--line); border-radius:8px; padding:6px 9px; max-width:300px; display:none; white-space:pre-wrap; z-index:5; }
+  #cam { bottom:12px; left:12px; display:flex; gap:6px; padding:6px; transition:bottom .2s; }
+  body.playing #cam { bottom:76px; }
+  #enter { top:12px; right:12px; padding:10px 12px; max-width:250px; }
+  #enter p { margin:0 0 8px; color:var(--dim); }
+  button, select, input, textarea { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; }
+  button { cursor:pointer; } button:hover, select:hover { border-color:#46506a; }
+  button.primary { background:var(--accent); color:#1b1406; border-color:var(--accent); font-weight:600; }
+  button.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+  input:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  #play { bottom:12px; left:50%; transform:translateX(-50%); padding:8px; display:none; gap:8px; align-items:center; max-width:calc(100% - 24px); }
+  #play.show { display:flex; }
+  #tools { display:flex; gap:4px; }
+  #tools button { min-width:36px; padding:6px 8px; }
+  #say { width:240px; }
+  #result { bottom:70px; left:50%; transform:translateX(-50%); max-width:min(720px, calc(100% - 24px)); padding:8px 12px; display:none; white-space:pre-wrap; font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; max-height:40vh; overflow:auto; }
+  #result.err { border-color:#6b3a3a; }
+  #result .x { float:right; cursor:pointer; color:var(--dim); margin-left:8px; }
+  #palette { bottom:70px; left:50%; transform:translateX(-50%); width:min(760px, calc(100% - 24px)); padding:12px; display:none; max-height:60vh; overflow:auto; z-index:4; }
+  #palette h3 { margin:10px 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); }
+  #palette .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; }
+  .pitem { display:flex; gap:8px; align-items:center; padding:6px 8px; border:1px solid var(--line); border-radius:8px; cursor:pointer; background:var(--panel2); }
+  .pitem:hover { border-color:#46506a; } .pitem.sel { border-color:var(--accent); }
+  .sw { width:22px; height:22px; border-radius:5px; flex:none; display:grid; place-items:center; font:11px ui-monospace, monospace; color:#0008; font-weight:700; }
+  .pitem small { color:var(--dim); display:block; line-height:1.2; }
+  #modal { position:fixed; inset:0; background:#0009; display:none; place-items:center; z-index:20; }
+  #modal.show { display:grid; }
+  #modal .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; width:min(440px, 92vw); }
+  #modal h2 { margin:0 0 4px; font-size:16px; } #modal p { color:var(--dim); margin:0 0 12px; }
+  #modal label { display:block; font-size:12px; color:var(--dim); margin:10px 0 4px; }
+  #modal input, #modal textarea, #modal select { width:100%; }
+  .row { display:flex; gap:6px; margin-bottom:6px; } .row select { flex:1; } .row input { width:80px !important; flex:none; }
+  .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  aside { width:360px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  #tabs { display:flex; border-bottom:1px solid var(--line); }
+  #tabs button { flex:1; border:none; border-radius:0; background:none; padding:11px 4px; color:var(--dim); border-bottom:2px solid transparent; }
+  #tabs button.on { color:var(--text); border-bottom-color:var(--accent); box-shadow:none; }
+  .badge { background:var(--accent); color:#1b1406; border-radius:9px; padding:0 6px; font-size:11px; font-weight:700; margin-left:4px; }
+  .pane { flex:1; overflow-y:auto; padding:12px 14px; display:none; min-height:0; }
+  .pane.on { display:block; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:9px 11px; margin-bottom:8px; background:var(--panel2); }
+  .card.sel { border-color:var(--accent); }
+  .card .name { font-weight:600; display:flex; align-items:center; gap:6px; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; flex:none; }
+  .dim { color:var(--dim); } .small { font-size:12px; }
+  .j { font-style:italic; color:#b9c0cf; font-size:12px; margin-top:4px; }
+  .btns { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; } .btns button { padding:4px 9px; font-size:12px; }
+  .q { border-left:3px solid var(--accent); } .q.done { border-left-color:var(--line); opacity:.8; }
+  .q textarea { width:100%; margin-top:8px; min-height:54px; resize:vertical; }
   .ev { padding:5px 0; border-bottom:1px solid var(--line); }
   .ev .t { color:var(--dim); font-size:11px; }
-  .ev.say { color:#ffe3a3; } .ev.discover { color:#b6a3ff; } .ev.build { color:#a7e0b5; } .ev.landmark { color:#8fd3ff; } .ev.write { color:#f5b2c8; }
-  #empty { color:var(--dim); padding:8px 0; }
+  .ev.say { color:#ffe3a3; } .ev.discover { color:#c3b3ff; } .ev.build { color:#a7e0b5; } .ev.landmark { color:#8fd3ff; }
+  .ev.write { color:#f5b2c8; } .ev.world { color:#9fe6e0; } .ev.ask, .ev.bell { color:var(--accent); } .ev.friend { color:#ffb38a; } .ev.riddle, .ev.gift { color:#f5b2c8; }
+  #help h4 { margin:14px 0 4px; } #help ul { margin:0; padding-left:18px; } #help li { margin:3px 0; }
+  kbd { background:var(--panel2); border:1px solid var(--line); border-radius:4px; padding:0 5px; font:11px ui-monospace, monospace; }
 </style>
 </head>
 <body>
 <div id="stage">
   <canvas id="c"></canvas>
-  <div id="hud"><div class="big" id="region">…</div><div class="dim" id="clock">connecting…</div></div>
+  <div id="hud" class="float"><div class="big" id="region">…</div><div class="dim" id="clock">connecting…</div></div>
+  <div id="enter" class="float">
+    <p>Watching. Step inside to walk around, build, and leave things for the residents.</p>
+    <button class="primary" id="enterBtn">Enter the world</button>
+  </div>
   <div id="tip"></div>
-  <div id="controls">
+  <div id="cam" class="float">
     <select id="follow"><option value="">Free camera</option></select>
     <button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button>
     <button id="home" title="Back to origin">Origin</button>
   </div>
+  <div id="result" class="float"></div>
+  <div id="palette" class="float"></div>
+  <div id="play" class="float">
+    <div id="tools">
+      <button data-tool="hand" class="on" title="Interact: click next to you to gather/use/feed, click far away to walk there">✋</button>
+      <button data-tool="remove" title="Remove blocks (or right-click)">⛏</button>
+      <button id="buildBtn" title="Choose something to place">🧱 Build</button>
+    </div>
+    <span class="dim small" id="selName"></span>
+    <input id="say" placeholder="Say something… (Enter)" maxlength="300">
+    <button id="lookBtn" title="What your avatar sees, as the residents see it">👁</button>
+    <button id="leaveBtn" title="Stop playing (your avatar stays in the world)">Leave</button>
+  </div>
 </div>
 <aside>
-  <h2>Residents</h2>
-  <div class="section" id="agents"><div id="empty">No one yet. Connect an agent and it will appear here.</div></div>
-  <h2>Chronicle</h2>
-  <div id="feed"></div>
+  <div id="tabs">
+    <button data-pane="people" class="on">Residents</button>
+    <button data-pane="inbox">Inbox<span id="inboxBadge"></span></button>
+    <button data-pane="chronicle">Chronicle</button>
+    <button data-pane="help">Help</button>
+  </div>
+  <div class="pane on" id="people"></div>
+  <div class="pane" id="inbox"></div>
+  <div class="pane" id="chronicle"></div>
+  <div class="pane" id="help">
+    <h4>Watching</h4>
+    <ul><li>Drag to pan, scroll to zoom, pick someone to follow.</li><li>Hover any tile to see what it is, what a sign says, or what's inside a gift.</li></ul>
+    <h4>Playing</h4>
+    <ul>
+      <li><kbd>WASD</kbd> / arrows to walk. <kbd>Space</kbd> harvests all around you.</li>
+      <li>✋: click a tile next to you to gather, use, open or feed. Click far away to walk there.</li>
+      <li>⛏ or right-click: remove a block. 🧱 Build: pick anything, then click to place it (within 8 tiles). Drag to paint.</li>
+      <li>You have infinite materials, and only you can see buried treasure (dashed gold outline).</li>
+    </ul>
+    <h4>Things to leave for him</h4>
+    <ul>
+      <li><b>Gift</b>: items and a card. He opens it with <i>use</i>.</li>
+      <li><b>Riddle stone</b>: a riddle, its answer and a reward.</li>
+      <li><b>Treasure</b>: buried items, invisible to him. Give hints with signs, or let him ask the world.</li>
+      <li><b>Beacon</b>: a light he can see from 80 tiles away. A great way to lure him somewhere.</li>
+      <li><b>Portals</b> with the same name connect. <b>Bells</b> he rings arrive in your inbox.</li>
+      <li>Signs, statues, banners, and anything else in the Build menu. Hand him items with the button on his card.</li>
+    </ul>
+    <h4>His questions</h4>
+    <ul><li>When he uses <i>ask_human</i>, it shows up in the Inbox with a chime. He might be waiting up to 50 s, or he'll check later.</li>
+      <li>You can also message him any time from his card.</li></ul>
+    <p class="dim small" style="margin-top:16px"><button id="notifyBtn">Enable desktop notifications</button></p>
+  </div>
 </aside>
+<div id="modal"><div class="box" id="mbox"></div></div>
 <script>
-const COLORS = {
-  ground: { deep_water:"#1d3b63", water:"#2f6aa1", sand:"#d9c48f", grass:"#5f9b4c", dirt:"#8a6a45", snow:"#e9eef3", gravel:"#8b8f93" },
-  block:  { wood_wall:"#8b5a2b", stone_wall:"#9aa0a6", brick_wall:"#a8503c", glass:"#bfe6f5", door:"#c08a4a", floor:"#c9a171",
-            path:"#b8b2a6", bridge:"#9b6b3d", fence:"#7a5230", lamp:"#ffd36b", crystal_lamp:"#b9a2ff", garden:"#6b4a2b",
-            garden_ripe:"#6b4a2b", bed:"#d06b6b", table:"#a0703f", bench:"#a0703f", chest:"#b07b2c", sign:"#d8b47a",
-            statue:"#cfd3d8", fountain:"#7fb7e0", flower_pot:"#c4693f", banner:"#e05a7a" },
-};
-const GLOW = { lamp:["255,211,107",4], crystal_lamp:["185,162,255",6], crystal:["170,150,255",2.5], fountain:["127,183,224",2] };
-const cv = document.getElementById("c"), ctx = cv.getContext("2d");
-let T = 16, cam = { x: 0, y: 0 }, data = null, follow = "", selected = "", lastEvent = 0;
+const SEASON_GRASS = { spring:"#62a04d", summer:"#6aa84f", autumn:"#8e9a4a", winter:"#dfe7ec" };
+const GROUND = { deep_water:"#1d3b63", water:"#2f6aa1", ice:"#bfe0ee", sand:"#d9c48f", dirt:"#8a6a45", snow:"#eef2f6", gravel:"#8b8f93" };
+const BLOCK = { wood_wall:"#8b5a2b", stone_wall:"#9aa0a6", brick_wall:"#a8503c", glass:"#bfe6f5", door:"#c08a4a", floor:"#c9a171",
+  path:"#b8b2a6", bridge:"#9b6b3d", fence:"#7a5230", lamp:"#ffd36b", crystal_lamp:"#b9a2ff", star_lamp:"#fff3b0", garden:"#6b4a2b",
+  garden_ripe:"#6b4a2b", moonflower:"#e8e6ff", bed:"#d06b6b", table:"#a0703f", bench:"#a0703f", chest:"#b07b2c", sign:"#d8b47a",
+  statue:"#cfd3d8", fountain:"#7fb7e0", flower_pot:"#c4693f", banner:"#e05a7a", beacon:"#e9f6ff", portal:"#7d5cff", bell:"#d4a531",
+  telescope:"#4f6d8a", music_box:"#b5651d", scarecrow:"#c9a45c", gift:"#e04f6a", riddle_stone:"#7f8c99" };
+const GLOW = { lamp:["255,211,107",4], crystal_lamp:["185,162,255",6], star_lamp:["255,243,176",8], moonflower:["220,215,255",3],
+  beacon:["200,235,255",6,.2], portal:["140,110,255",4], fountain:["127,183,224",2], crystal:["170,150,255",2.5], star_shard:["255,240,190",3], wisp:["150,255,240",3] };
+const CRIT = { rabbit:"#a48d78", deer:"#b98a5a", fox:"#e07b39", fish:"#c9d6e3", bird:"#3e6fb0", turtle:"#5f8f4e", owl:"#8a6b4e", wisp:"#9ff5ea" };
+const GROUPS = [
+  ["Building", ["wood_wall","stone_wall","brick_wall","glass","door","floor","path","bridge","fence"]],
+  ["Light", ["lamp","crystal_lamp","star_lamp","beacon","moonflower"]],
+  ["Nature & land", ["sapling","garden","flower_pot","dirt","sand","gravel"]],
+  ["Home", ["bed","table","bench","chest","scarecrow"]],
+  ["Wonders", ["portal","telescope","music_box","bell","statue","fountain","banner","sign"]],
+  ["For him to find", ["gift","riddle_stone","treasure"]],
+];
+const SPECIAL_COLOR = { sapling:"#4f8f3c", dirt:"#8a6a45", sand:"#d9c48f", gravel:"#8b8f93", treasure:"#f2c46d" };
+const DETAILED = ["gift", "riddle_stone", "treasure", "sign", "statue", "banner", "portal", "music_box"];
 
-function resize() { const s = document.getElementById("stage"); cv.width = s.clientWidth * devicePixelRatio; cv.height = s.clientHeight * devicePixelRatio;
-  cv.style.width = s.clientWidth + "px"; cv.style.height = s.clientHeight + "px"; draw(); }
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const terrain = document.createElement("canvas"), tctx = terrain.getContext("2d");
+let T = 18, cam = { x: 0, y: 0 }, data = null, follow = "", selected = "", catalog = null;
+let nightCv = null;
+let me = localStorage.getItem("aw_me") || "", playing = false, tool = "hand", paintItem = null, pending = -1;
+const seenQ = new Set(JSON.parse(localStorage.getItem("aw_seenq") || "[]"));
+const pos = new Map();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dpr = () => devicePixelRatio || 1;
+
+function resize() { const s = $("stage"); cv.width = s.clientWidth * dpr(); cv.height = s.clientHeight * dpr();
+  cv.style.width = s.clientWidth + "px"; cv.style.height = s.clientHeight + "px"; drawTerrain(); }
 addEventListener("resize", resize);
 
-function viewRect() { const w = Math.ceil(cv.width / devicePixelRatio / T) + 2, h = Math.ceil(cv.height / devicePixelRatio / T) + 2;
-  return { x0: Math.floor(cam.x - w / 2), y0: Math.floor(cam.y - h / 2), w, h }; }
-
-async function poll() {
-  try {
-    if (follow && data) { const a = data.agents.find(a => a.name === follow); if (a) { cam.x = a.x + .5; cam.y = a.y + .5; } }
-    const r = viewRect();
-    const res = await fetch(`/api/view?x0=${r.x0}&y0=${r.y0}&w=${r.w}&h=${r.h}`);
-    data = await res.json(); draw(); side();
-  } catch (e) { document.getElementById("clock").textContent = "world server not reachable…"; }
-  setTimeout(poll, 900);
+// ------------------------------------------------------------------ networking
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  return r.json();
 }
+async function act(tool, args = {}, quiet = false) {
+  if (!me) return { ok: false };
+  const r = await api("/api/act", { agent: me, tool, args });
+  if (!quiet || !r.ok) showResult(r.text, !r.ok);
+  poll();
+  return r;
+}
+function viewRect() { const w = Math.ceil(cv.width / dpr() / T) + 4, h = Math.ceil(cv.height / dpr() / T) + 4;
+  return { x0: Math.floor(cam.x - w / 2), y0: Math.floor(cam.y - h / 2), w, h }; }
+let polling = false, pollTimer = null;
+async function poll() {
+  clearTimeout(pollTimer);
+  if (polling) { pollTimer = setTimeout(poll, 150); return; }
+  polling = true;
+  try {
+    const target = follow || (playing ? me : "");
+    if (target && data) { const a = data.agents.find(a => a.name === target); if (a) { cam.x = a.x + .5; cam.y = a.y + .5; } }
+    const r = viewRect();
+    data = await api(`/api/view?x0=${r.x0}&y0=${r.y0}&w=${r.w}&h=${r.h}${playing ? "&secrets=1" : ""}`);
+    trackMotion(); drawTerrain(); side();
+    if (data.pending !== pending) { pending = data.pending; loadInbox(); }
+  } catch (e) { $("clock").textContent = "world server not reachable…"; }
+  polling = false;
+  pollTimer = setTimeout(poll, 900);
+}
+function trackMotion() {
+  const now = performance.now(), seen = new Set();
+  const upd = (id, x, y) => { seen.add(id); const p = pos.get(id);
+    if (!p) pos.set(id, { x, y, px: x, py: y, t: now });
+    else if (p.x !== x || p.y !== y) { const k = Math.min(1, (now - p.t) / 450);
+      const far = Math.abs(p.x - x) + Math.abs(p.y - y) > 6;   // teleports and long walks snap
+      pos.set(id, far ? { x, y, px: x, py: y, t: now } : { x, y, px: p.px + (p.x - p.px) * k, py: p.py + (p.y - p.py) * k, t: now }); } };
+  data.agents.forEach(a => upd("a:" + a.name, a.x, a.y)); data.creatures.forEach(c => upd("c:" + c.id, c.x, c.y)); data.npcs.forEach(n => upd("n:" + n.id, n.x, n.y));
+  for (const k of pos.keys()) if (!seen.has(k)) pos.delete(k);
+}
+function lerp(id, x, y) { const p = pos.get(id); if (!p) return [x, y]; const k = Math.min(1, (performance.now() - p.t) / 450); return [p.px + (p.x - p.px) * k, p.py + (p.y - p.py) * k]; }
 
+// ------------------------------------------------------------------ drawing
 function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+function groundColor(g) { return g === "grass" ? SEASON_GRASS[data.time.season] : GROUND[g] || "#444"; }
+function circle(c, X, Y, t, x, y, r, col) { c.fillStyle = col; c.beginPath(); c.arc(X + x * t, Y + y * t, r * t, 0, 7); c.fill(); }
+function star(c, x, y, R, r) { c.beginPath(); for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 - Math.PI / 2, rr = k % 2 ? r : R; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } c.fill(); }
 
-function draw() {
+function drawTerrain() {
   if (!data) return;
-  const dpr = devicePixelRatio, t = T * dpr;
+  const t = T * dpr(); terrain.width = Math.ceil(data.w * t); terrain.height = Math.ceil(data.h * t);
+  const c = tctx;
+  for (let j = 0; j < data.h; j++) for (let i = 0; i < data.w; i++) {
+    const [g, f, b, u] = data.grid[j][i], X = i * t, Y = j * t, n = hash(data.x0 + i, data.y0 + j);
+    c.fillStyle = groundColor(g); c.fillRect(X, Y, t + .6, t + .6);
+    if ((g === "grass" || g === "sand" || g === "snow") && n < .3) { c.fillStyle = "rgba(0,0,0,.06)"; c.fillRect(X + n * t * .7, Y + (1 - n) * t * .6, t * .15, t * .15); }
+    if (g === "water" || g === "deep_water") { c.fillStyle = "rgba(255,255,255,.07)"; c.fillRect(X + t * .2, Y + t * (.3 + n * .4), t * .4, Math.max(1, t * .06)); }
+    if (g === "ice" && n < .4) { c.strokeStyle = "rgba(255,255,255,.6)"; c.lineWidth = 1; c.beginPath(); c.moveTo(X + t * n, Y); c.lineTo(X + t * (1 - n), Y + t); c.stroke(); }
+    if (f && !b) feature(c, f, X, Y, t, n);
+    if (u) block(c, u, X, Y, t, n);
+    if (b) block(c, b, X, Y, t, n);
+  }
+  for (const s of data.hidden || []) { const X = (s.x - data.x0) * t, Y = (s.y - data.y0) * t;
+    c.setLineDash([3 * dpr(), 3 * dpr()]); c.strokeStyle = "#f2c46d"; c.lineWidth = 1.5 * dpr(); c.strokeRect(X + 2, Y + 2, t - 4, t - 4); c.setLineDash([]); }
+}
+function feature(c, f, X, Y, t, n) {
+  const s = data.time.season;
+  switch (f) {
+    case "tree":
+      if (s === "winter") { c.strokeStyle = "#5b4636"; c.lineWidth = t * .08; c.beginPath(); c.moveTo(X + t * .5, Y + t * .9); c.lineTo(X + t * .5, Y + t * .3);
+        c.moveTo(X + t * .5, Y + t * .5); c.lineTo(X + t * .25, Y + t * .25); c.moveTo(X + t * .5, Y + t * .45); c.lineTo(X + t * .75, Y + t * .2); c.stroke(); circle(c, X, Y, t, .5, .3, .08, "#fff"); break; }
+      circle(c, X, Y, t, .5, .55, .42, s === "autumn" ? (n < .5 ? "#a4521f" : "#b8742a") : "#2f5e2a");
+      circle(c, X, Y, t, .45, .45, .3, s === "autumn" ? (n < .5 ? "#cf6d2b" : "#dc9a3b") : s === "spring" && n < .25 ? "#e6a7c3" : "#3c7a34"); break;
+    case "pine": c.fillStyle = "#24503a"; c.beginPath(); c.moveTo(X + t * .5, Y + t * .05); c.lineTo(X + t * .9, Y + t * .9); c.lineTo(X + t * .1, Y + t * .9); c.fill();
+      if (s === "winter") { c.fillStyle = "#fff"; c.beginPath(); c.moveTo(X + t * .5, Y + t * .05); c.lineTo(X + t * .65, Y + t * .35); c.lineTo(X + t * .35, Y + t * .35); c.fill(); } break;
+    case "sapling": c.fillStyle = "#4f8f3c"; c.fillRect(X + t * .47, Y + t * .45, t * .06, t * .4); circle(c, X, Y, t, .5, .4, .14, "#6fbf55"); break;
+    case "rock": circle(c, X, Y, t, .5, .55, .36, "#7d8288"); circle(c, X, Y, t, .42, .45, .18, "#959aa0"); break;
+    case "mountain": c.fillStyle = "#6c6f74"; c.fillRect(X, Y, t + .6, t + .6); c.fillStyle = s === "winter" ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.12)"; c.fillRect(X, Y, t, t * .3 * n + t * .05); break;
+    case "flowers": ["#f6d55c", "#ed6a9a", "#fff"].forEach((col, k) => circle(c, X, Y, t, .25 + k * .25, .3 + hash(k, (n * 99) | 0) * .4, .09, col)); break;
+    case "berry_bush": circle(c, X, Y, t, .5, .55, .35, "#3b6b2e"); if (s !== "winter") { circle(c, X, Y, t, .4, .5, .08, "#c2384b"); circle(c, X, Y, t, .6, .62, .08, "#c2384b"); } break;
+    case "reeds": c.strokeStyle = s === "autumn" ? "#c8a65a" : "#a6b86b"; c.lineWidth = t * .07; for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(X + t * (.3 + k * .2), Y + t * .9); c.lineTo(X + t * (.25 + k * .22), Y + t * .2); c.stroke(); } break;
+    case "crystal": c.fillStyle = "#a998ff"; c.beginPath(); c.moveTo(X + t * .5, Y + t * .08); c.lineTo(X + t * .78, Y + t * .5); c.lineTo(X + t * .5, Y + t * .92); c.lineTo(X + t * .22, Y + t * .5); c.fill(); break;
+    case "ruin_wall": c.fillStyle = "#77736a"; c.fillRect(X + t * .08, Y + t * .2 * n, t * .84, t * (.8 - .2 * n)); c.fillStyle = "rgba(90,130,70,.5)"; c.fillRect(X + t * .08, Y + t * .7, t * .4, t * .1); break;
+    case "relic": circle(c, X, Y, t, .5, .5, .24, "#f2c46d"); circle(c, X, Y, t, .5, .5, .1, "#fff3c4"); break;
+    case "star_shard": c.fillStyle = "#fff0b0"; star(c, X + t / 2, Y + t / 2, t * .32, t * .14); break;
+    case "bottle": c.save(); c.translate(X + t / 2, Y + t / 2); c.rotate(.7); c.fillStyle = "rgba(160,220,200,.9)"; c.fillRect(-t * .12, -t * .3, t * .24, t * .5); c.fillRect(-t * .06, -t * .42, t * .12, t * .14); c.fillStyle = "#f4ecd2"; c.fillRect(-t * .07, -t * .15, t * .14, t * .25); c.restore(); break;
+  }
+}
+function block(c, b, X, Y, t, n) {
+  const col = BLOCK[b] || "#ccc"; c.fillStyle = col;
+  const inset = k => c.fillRect(X + t * k, Y + t * k, t * (1 - 2 * k), t * (1 - 2 * k));
+  switch (b) {
+    case "floor": case "path": c.fillRect(X, Y, t + .6, t + .6); c.strokeStyle = "rgba(0,0,0,.15)"; c.lineWidth = 1; c.strokeRect(X + .5, Y + .5, t - 1, t - 1); break;
+    case "bridge": c.fillRect(X, Y + t * .1, t + .6, t * .8); c.fillStyle = "rgba(0,0,0,.25)"; for (let k = 1; k < 4; k++) c.fillRect(X + k * t / 4, Y + t * .1, 1, t * .8); break;
+    case "glass": c.globalAlpha = .7; c.fillRect(X, Y, t + .6, t + .6); c.globalAlpha = 1; c.fillStyle = "rgba(255,255,255,.5)"; c.fillRect(X + t * .2, Y + t * .15, t * .1, t * .5); break;
+    case "lamp": case "crystal_lamp": case "star_lamp": c.fillStyle = "#555"; c.fillRect(X + t * .45, Y + t * .4, t * .1, t * .5); circle(c, X, Y, t, .5, .35, .2, col); break;
+    case "garden": case "garden_ripe": c.fillRect(X, Y, t + .6, t + .6); c.fillStyle = b === "garden_ripe" ? "#d64560" : "#7bbd5a";
+      for (let k = 0; k < 4; k++) c.fillRect(X + t * (.15 + (k % 2) * .45), Y + t * (.15 + Math.floor(k / 2) * .45), t * .25, t * .25); break;
+    case "moonflower": c.fillStyle = "#3b6b2e"; c.fillRect(X + t * .47, Y + t * .5, t * .06, t * .4); for (let k = 0; k < 5; k++) { const a = k * 1.256; circle(c, X, Y, t, .5 + Math.cos(a) * .15, .4 + Math.sin(a) * .15, .1, col); } circle(c, X, Y, t, .5, .4, .07, "#ffe9a8"); break;
+    case "sign": case "banner": inset(.25); c.fillStyle = "#5a3d1e"; c.fillRect(X + t * .47, Y + t * .7, t * .06, t * .3); break;
+    case "fence": c.fillRect(X, Y + t * .4, t + .6, t * .15); c.fillRect(X + t * .1, Y + t * .2, t * .12, t * .6); c.fillRect(X + t * .78, Y + t * .2, t * .12, t * .6); break;
+    case "fountain": inset(.06); circle(c, X, Y, t, .5, .5, .18, "#cfd3d8"); break;
+    case "beacon": c.fillStyle = "#9aa0a6"; inset(.15); circle(c, X, Y, t, .5, .5, .22, "#e9f6ff"); break;
+    case "portal": circle(c, X, Y, t, .5, .5, .45, "#2a1d5c"); circle(c, X, Y, t, .5, .5, .34, "#7d5cff"); circle(c, X, Y, t, .5, .5, .18, "#c9b8ff"); break;
+    case "bell": c.fillStyle = "#6b4a2b"; c.fillRect(X + t * .15, Y + t * .1, t * .7, t * .1); c.fillStyle = col; c.beginPath(); c.moveTo(X + t * .3, Y + t * .8); c.quadraticCurveTo(X + t * .3, Y + t * .2, X + t * .5, Y + t * .2); c.quadraticCurveTo(X + t * .7, Y + t * .2, X + t * .7, Y + t * .8); c.fill(); break;
+    case "telescope": c.save(); c.translate(X + t / 2, Y + t / 2); c.rotate(-.6); c.fillStyle = col; c.fillRect(-t * .4, -t * .1, t * .8, t * .2); c.restore(); c.fillStyle = "#5a3d1e"; c.fillRect(X + t * .45, Y + t * .5, t * .1, t * .45); break;
+    case "music_box": inset(.2); c.fillStyle = "#f2c46d"; c.fillRect(X + t * .2, Y + t * .42, t * .6, t * .06); break;
+    case "scarecrow": c.fillStyle = "#6b4a2b"; c.fillRect(X + t * .47, Y + t * .2, t * .06, t * .75); c.fillRect(X + t * .15, Y + t * .4, t * .7, t * .06); circle(c, X, Y, t, .5, .22, .14, col); break;
+    case "gift": inset(.18); c.fillStyle = "#ffe37a"; c.fillRect(X + t * .46, Y + t * .18, t * .08, t * .64); c.fillRect(X + t * .18, Y + t * .46, t * .64, t * .08); break;
+    case "riddle_stone": c.beginPath(); c.roundRect(X + t * .15, Y + t * .1, t * .7, t * .85, t * .3); c.fill(); c.fillStyle = "#f2c46d"; c.font = `bold ${t * .5}px ui-sans-serif`; c.textAlign = "center"; c.fillText("?", X + t / 2, Y + t * .72); break;
+    default: c.fillRect(X, Y, t + .6, t + .6); c.fillStyle = "rgba(255,255,255,.08)"; c.fillRect(X, Y, t, t * .18);
+      if (b.endsWith("wall")) { c.fillStyle = "rgba(0,0,0,.18)"; c.fillRect(X, Y + t * .5, t, 1); }
+  }
+}
+function creature(c, k, x, y, t, asleep) {
+  c.globalAlpha = asleep ? .55 : 1; const col = CRIT[k]; c.fillStyle = col;
+  switch (k) {
+    case "fish": c.beginPath(); c.ellipse(x, y, t * .22, t * .1, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x + t * .2, y); c.lineTo(x + t * .32, y - t * .1); c.lineTo(x + t * .32, y + t * .1); c.fill(); break;
+    case "bird": c.strokeStyle = col; c.lineWidth = t * .08; c.beginPath(); c.moveTo(x - t * .22, y - t * .05); c.quadraticCurveTo(x - t * .1, y - t * .18, x, y); c.quadraticCurveTo(x + t * .1, y - t * .18, x + t * .22, y - t * .05); c.stroke(); break;
+    case "wisp": c.beginPath(); c.arc(x, y + Math.sin(performance.now() / 300) * t * .08, t * .16, 0, 7); c.fill(); break;
+    case "turtle": c.fillStyle = "#c7b37a"; c.beginPath(); c.arc(x + t * .22, y, t * .08, 0, 7); c.fill(); c.fillStyle = col; c.beginPath(); c.ellipse(x, y, t * .22, t * .17, 0, 0, 7); c.fill(); break;
+    case "owl": c.beginPath(); c.ellipse(x, y, t * .2, t * .25, 0, 0, 7); c.fill(); c.fillStyle = "#ffe07a"; c.beginPath(); c.arc(x - t * .08, y - t * .06, t * .06, 0, 7); c.arc(x + t * .08, y - t * .06, t * .06, 0, 7); c.fill(); break;
+    default: c.beginPath(); c.ellipse(x, y + t * .05, t * .24, t * .16, 0, 0, 7); c.fill(); c.beginPath(); c.arc(x + t * .2, y - t * .08, t * .11, 0, 7); c.fill();
+      if (k === "rabbit") { c.fillRect(x + t * .15, y - t * .36, t * .05, t * .2); c.fillRect(x + t * .23, y - t * .36, t * .05, t * .2); }
+      if (k === "deer") { c.strokeStyle = "#6b4a2b"; c.lineWidth = t * .04; c.beginPath(); c.moveTo(x + t * .2, y - t * .17); c.lineTo(x + t * .12, y - t * .36); c.moveTo(x + t * .24, y - t * .17); c.lineTo(x + t * .32, y - t * .36); c.stroke(); }
+      if (k === "fox") { c.fillStyle = "#fff"; c.beginPath(); c.arc(x - t * .27, y + t * .02, t * .06, 0, 7); c.fill(); }
+  }
+  c.globalAlpha = 1;
+}
+function label(s, x, y, col, size = 11) { const d = dpr(); ctx.font = `${size * d}px ui-sans-serif, system-ui`; ctx.textAlign = "center";
+  ctx.lineWidth = 3 * d; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.strokeText(s, x, y); ctx.fillStyle = col; ctx.fillText(s, x, y); }
+function bubble(s, x, y) { const d = dpr(); s = s.length > 60 ? s.slice(0, 57) + "…" : s; ctx.font = `${12 * d}px ui-sans-serif, system-ui`;
+  const w = ctx.measureText(s).width + 14 * d, h = 22 * d; ctx.fillStyle = "rgba(255,250,235,.95)";
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, 8 * d); ctx.fill(); ctx.beginPath(); ctx.moveTo(x - 5 * d, y); ctx.lineTo(x, y + 6 * d); ctx.lineTo(x + 5 * d, y); ctx.fill();
+  ctx.fillStyle = "#222"; ctx.textAlign = "center"; ctx.fillText(s, x, y - 7 * d); }
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (!data) return;
+  const d = dpr(), t = T * d, now = performance.now();
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#0f1115"; ctx.fillRect(0, 0, cv.width, cv.height);
   const ox = cv.width / 2 - (cam.x - data.x0) * t, oy = cv.height / 2 - (cam.y - data.y0) * t;
-  const glows = [];
-  for (let j = 0; j < data.h; j++) for (let i = 0; i < data.w; i++) {
-    const [g, f, b, u] = data.grid[j][i], X = ox + i * t, Y = oy + j * t, wx = data.x0 + i, wy = data.y0 + j, n = hash(wx, wy);
-    ctx.fillStyle = COLORS.ground[g] || "#444"; ctx.fillRect(X, Y, t + .5, t + .5);
-    if ((g === "grass" || g === "sand") && n < .3) { ctx.fillStyle = "rgba(0,0,0,.06)"; ctx.fillRect(X + n * t * .7, Y + (1 - n) * t * .6, t * .15, t * .15); }
-    if (g === "water" || g === "deep_water") { ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.fillRect(X + t * .2, Y + t * (.3 + n * .4), t * .4, Math.max(1, t * .06)); }
-    if (f && !b) feature(f, X, Y, t, n);
-    if (u) block(u, X, Y, t, n);
-    if (b) block(b, X, Y, t, n);
-    const gl = GLOW[b] || GLOW[f]; if (gl) glows.push([X + t / 2, Y + t / 2, gl]);
-  }
-  // landmarks
-  for (const [name, l] of Object.entries(data.landmarks || {})) {
-    const X = ox + (l.x - data.x0 + .5) * t, Y = oy + (l.y - data.y0 + .5) * t;
-    ctx.fillStyle = "#8fd3ff"; ctx.beginPath(); ctx.moveTo(X, Y - t * .9); ctx.lineTo(X + t * .5, Y - t * .6); ctx.lineTo(X, Y - t * .3); ctx.fill();
-    ctx.fillRect(X - 1 * dpr, Y - t * .9, 1.5 * dpr, t * .9);
-    label(name, X, Y - t * 1.05, "#8fd3ff");
-  }
-  // night
-  const light = data.time.light, weather = data.time.weather;
+  ctx.drawImage(terrain, ox, oy);
+  const W = (x, y) => [ox + (x - data.x0 + .5) * t, oy + (y - data.y0 + .5) * t];
+  for (let j = 0; j < data.h; j++) for (let i = 0; i < data.w; i++) if (data.grid[j][i][2] === "beacon") {
+    const [X, Y] = W(data.x0 + i, data.y0 + j), g = ctx.createLinearGradient(0, Y - t * 8, 0, Y);
+    g.addColorStop(0, "rgba(200,235,255,0)"); g.addColorStop(1, `rgba(200,235,255,${.25 + .1 * Math.sin(now / 400)})`); ctx.fillStyle = g; ctx.fillRect(X - t * .18, Y - t * 8, t * .36, t * 8); }
+  for (const [name, l] of Object.entries(data.landmarks || {})) { const [X, Y] = W(l.x, l.y);
+    ctx.fillStyle = "#8fd3ff"; ctx.beginPath(); ctx.moveTo(X, Y - t * .9); ctx.lineTo(X + t * .5, Y - t * .6); ctx.lineTo(X, Y - t * .3); ctx.fill(); ctx.fillRect(X - d, Y - t * .9, 1.5 * d, t * .9); label(name, X, Y - t * 1.05, "#8fd3ff"); }
+  for (const c of data.creatures) { const [X, Y] = W(...lerp("c:" + c.id, c.x, c.y));
+    creature(ctx, c.kind, X, Y, t, c.asleep);
+    if (c.asleep && T > 12) { ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = `${9 * d}px ui-sans-serif`; ctx.fillText("z", X + t * .3, Y - t * .3 - Math.sin(now / 500) * 2 * d); }
+    if (c.name) label(c.name, X, Y - t * .45, "#ffd2b0", 10); }
+  for (const n of data.npcs) { const [X, Y] = W(...lerp("n:" + n.id, n.x, n.y));
+    ctx.fillStyle = "#7a5230"; ctx.fillRect(X - t * .5, Y - t * .1, t, t * .45); ctx.fillStyle = "#e8d9b0"; ctx.beginPath(); ctx.moveTo(X - t * .55, Y - t * .1); ctx.quadraticCurveTo(X, Y - t * .7, X + t * .55, Y - t * .1); ctx.fill();
+    ctx.fillStyle = "#333"; ctx.beginPath(); ctx.arc(X - t * .35, Y + t * .38, t * .1, 0, 7); ctx.arc(X + t * .35, Y + t * .38, t * .1, 0, 7); ctx.fill(); label("🛒 " + n.name, X, Y - t * .8, "#ffe3a3"); }
+  for (const a of data.agents) { const [X, Y] = W(...lerp("a:" + a.name, a.x, a.y));
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(X, Y + t * .35, t * .35, t * .12, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = a.color; ctx.strokeStyle = a.name === selected || a.name === me ? "#f2c46d" : "#111"; ctx.lineWidth = 2 * d;
+    ctx.beginPath(); if (a.human) ctx.roundRect(X - t * .36, Y - t * .36, t * .72, t * .72, t * .18); else ctx.arc(X, Y, t * .38, 0, 7); ctx.fill(); ctx.stroke();
+    label(a.name + (a.human ? " ✦" : ""), X, Y - t * .7, "#fff"); }
+  const ti = data.time, light = ti.light;
   if (light < 1) {
-    ctx.fillStyle = `rgba(8,12,35,${(1 - light) * .8})`; ctx.fillRect(0, 0, cv.width, cv.height);
+    // Darkness lives on its own layer; lights erase it (so many lamps can never blow out past daylight),
+    // then a faint additive tint gives each light its colour.
+    if (!nightCv) nightCv = document.createElement("canvas");
+    if (nightCv.width !== cv.width || nightCv.height !== cv.height) { nightCv.width = cv.width; nightCv.height = cv.height; }
+    const nc = nightCv.getContext("2d"), dark = 1 - light;
+    nc.globalCompositeOperation = "source-over"; nc.clearRect(0, 0, cv.width, cv.height);
+    nc.fillStyle = `rgba(8,12,35,${dark * .8})`; nc.fillRect(0, 0, cv.width, cv.height);
+    const lights = [];
+    for (let j = 0; j < data.h; j++) for (let i = 0; i < data.w; i++) { const [, f, b] = data.grid[j][i], gl = GLOW[b] || GLOW[f]; if (gl) lights.push([W(data.x0 + i, data.y0 + j), gl]); }
+    for (const c of data.creatures) if (c.kind === "wisp") lights.push([W(...lerp("c:" + c.id, c.x, c.y)), GLOW.wisp]);
+    const blob = (g2, [X, Y], R, stops) => { const g = g2.createRadialGradient(X, Y, 0, X, Y, R); for (const [o, c] of stops) g.addColorStop(o, c); g2.fillStyle = g; g2.fillRect(X - R, Y - R, 2 * R, 2 * R); };
+    nc.globalCompositeOperation = "destination-out";
+    for (const [P, [, r]] of lights) blob(nc, P, r * t, [[0, "rgba(0,0,0,.85)"], [.55, "rgba(0,0,0,.45)"], [1, "rgba(0,0,0,0)"]]);
+    ctx.drawImage(nightCv, 0, 0);
     ctx.globalCompositeOperation = "lighter";
-    for (const [x, y, [rgb, r]] of glows) { const R = r * t; const gr = ctx.createRadialGradient(x, y, 0, x, y, R);
-      gr.addColorStop(0, `rgba(${rgb},${.55 * (1 - light)})`); gr.addColorStop(1, `rgba(${rgb},0)`); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); }
+    for (const [P, [rgb, r, k = .3]] of lights) blob(ctx, P, r * t * .8, [[0, `rgba(${rgb},${Math.min(k, .3) * dark * .6})`], [1, `rgba(${rgb},0)`]]);
     ctx.globalCompositeOperation = "source-over";
   }
-  if (weather === "fog") { ctx.fillStyle = "rgba(200,205,215,.25)"; ctx.fillRect(0, 0, cv.width, cv.height); }
-  if (weather === "rain") { ctx.strokeStyle = "rgba(170,200,255,.25)"; ctx.lineWidth = dpr; const s = Date.now() / 40;
-    for (let k = 0; k < 140; k++) { const x = (hash(k, 1) * cv.width + s * 3) % cv.width, y = (hash(k, 2) * cv.height + s * 9) % cv.height; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3 * dpr, y + 9 * dpr); ctx.stroke(); } }
-  // agents
-  for (const a of data.agents) {
-    const X = ox + (a.x - data.x0 + .5) * t, Y = oy + (a.y - data.y0 + .5) * t;
-    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(X, Y + t * .35, t * .35, t * .12, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = a.color; ctx.strokeStyle = a.name === selected ? "#f2c46d" : "#111"; ctx.lineWidth = 2 * dpr;
-    ctx.beginPath(); ctx.arc(X, Y, t * .38, 0, 7); ctx.fill(); ctx.stroke();
-    label(a.name, X, Y - t * .7, "#fff");
-  }
+  if (ti.events.includes("aurora")) for (let k = 0; k < 3; k++) { const g = ctx.createLinearGradient(0, 0, cv.width, 0), s = now / 3000 + k;
+    g.addColorStop(0, "rgba(80,255,170,0)"); g.addColorStop(.5 + .3 * Math.sin(s), `rgba(${k ? "170,120,255" : "80,255,170"},.18)`); g.addColorStop(1, "rgba(80,255,170,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, cv.height * (.05 + k * .08) + Math.sin(s * 2) * 20 * d, cv.width, cv.height * .12); }
+  for (const e of data.active) if (e.kind === "meteor") { const [X, Y] = W(e.x, e.y), p = (now / 1200) % 1;
+    ctx.strokeStyle = `rgba(255,240,190,${1 - p})`; ctx.lineWidth = 3 * d; ctx.beginPath(); ctx.moveTo(X - t * 6 * (1 - p) - t * 3, Y - t * 6 * (1 - p) - t * 3); ctx.lineTo(X - t * 6 * (1 - p), Y - t * 6 * (1 - p)); ctx.stroke(); }
+  const w = ti.weather;
+  if (w === "fog") { ctx.fillStyle = "rgba(200,205,215,.28)"; ctx.fillRect(0, 0, cv.width, cv.height); }
+  if (w === "rain" || w === "storm") { ctx.strokeStyle = "rgba(170,200,255,.28)"; ctx.lineWidth = d; const s = now / 40;
+    for (let k = 0; k < (w === "storm" ? 260 : 140); k++) { const x = (hash(k, 1) * cv.width + s * 3) % cv.width, y = (hash(k, 2) * cv.height + s * 9) % cv.height; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3 * d, y + 9 * d); ctx.stroke(); }
+    if (w === "storm" && (now % 5000) < 90) { ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(0, 0, cv.width, cv.height); } }
+  if (w === "snow" || ti.season === "winter") { ctx.fillStyle = "rgba(255,255,255,.8)"; const s = now / 60, N = w === "snow" ? 180 : 40;
+    for (let k = 0; k < N; k++) { const x = ((hash(k, 3) * cv.width + Math.sin(s / 20 + k) * 20 * d) % cv.width + cv.width) % cv.width, y = (hash(k, 4) * cv.height + s * (1 + hash(k, 5)) * d) % cv.height; ctx.fillRect(x, y, 2 * d, 2 * d); } }
+  if (ti.phase === "night" && w === "clear") { ctx.fillStyle = "rgba(255,255,170,.7)"; for (let k = 0; k < 18; k++) { const p = (now / 1000 + hash(k, 9) * 10) % 10; if (p < 5) ctx.fillRect((hash(k, 7) * cv.width + p * 6 * d) % cv.width, hash(k, 8) * cv.height + Math.sin(p) * 8 * d, 2 * d, 2 * d); } }
   const placed = [];
-  for (const a of data.agents) if (a.said && data.time.tick - a.said_tick < 40) {
-    const x = ox + (a.x - data.x0 + .5) * t; let y = oy + (a.y - data.y0 + .5) * t - t * 1.2;
-    const w = Math.min(a.said.length, 60) * 7 * dpr + 14 * dpr, h = 28 * dpr;
-    while (placed.some(r => Math.abs(r.x - x) < (r.w + w) / 2 && Math.abs(r.y - y) < h)) y -= h;
-    placed.push({ x, y, w }); bubble(a.said, x, y);
-  }
+  for (const a of data.agents) if (a.said && ti.tick - a.said_tick < 40) {
+    let [X, Y] = W(...lerp("a:" + a.name, a.x, a.y)); Y -= t * 1.2; const bw = Math.min(a.said.length, 60) * 7 * d + 14 * d, bh = 28 * d;
+    while (placed.some(r => Math.abs(r.x - X) < (r.w + bw) / 2 && Math.abs(r.y - Y) < bh)) Y -= bh;
+    placed.push({ x: X, y: Y, w: bw }); bubble(a.said, X, Y); }
+  const mine = meAgent();
+  if (playing && hover && mine) { const [X, Y] = W(hover.x, hover.y), reach = Math.max(Math.abs(hover.x - mine.x), Math.abs(hover.y - mine.y)) <= (tool === "hand" ? 1 : 8);
+    ctx.strokeStyle = reach ? "rgba(242,196,109,.9)" : "rgba(255,255,255,.35)"; ctx.lineWidth = 2 * d; ctx.strokeRect(X - t / 2 + 1, Y - t / 2 + 1, t - 2, t - 2); }
 }
-function feature(f, X, Y, t, n) {
-  const c = (col, x, y, r) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + x * t, Y + y * t, r * t, 0, 7); ctx.fill(); };
-  switch (f) {
-    case "tree": c("#2f5e2a", .5, .55, .42); c("#3c7a34", .45, .45, .3); break;
-    case "pine": ctx.fillStyle = "#24503a"; ctx.beginPath(); ctx.moveTo(X + t * .5, Y + t * .05); ctx.lineTo(X + t * .9, Y + t * .9); ctx.lineTo(X + t * .1, Y + t * .9); ctx.fill(); break;
-    case "rock": c("#7d8288", .5, .55, .36); c("#959aa0", .42, .45, .18); break;
-    case "mountain": ctx.fillStyle = "#6c6f74"; ctx.fillRect(X, Y, t + .5, t + .5); ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(X, Y, t, t * .25 * n); break;
-    case "flowers": ["#f6d55c", "#ed6a9a", "#fff"].forEach((col, k) => c(col, .25 + k * .25, .3 + hash(k, n * 99) * .4, .09)); break;
-    case "berry_bush": c("#3b6b2e", .5, .55, .35); c("#c2384b", .4, .5, .08); c("#c2384b", .6, .62, .08); break;
-    case "reeds": ctx.strokeStyle = "#a6b86b"; ctx.lineWidth = t * .07; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(X + t * (.3 + k * .2), Y + t * .9); ctx.lineTo(X + t * (.25 + k * .22), Y + t * .2); ctx.stroke(); } break;
-    case "crystal": ctx.fillStyle = "#a998ff"; ctx.beginPath(); ctx.moveTo(X + t * .5, Y + t * .08); ctx.lineTo(X + t * .78, Y + t * .5); ctx.lineTo(X + t * .5, Y + t * .92); ctx.lineTo(X + t * .22, Y + t * .5); ctx.fill(); break;
-    case "ruin_wall": ctx.fillStyle = "#77736a"; ctx.fillRect(X + t * .08, Y + t * .2 * n, t * .84, t * (.8 - .2 * n)); break;
-    case "relic": c("#f2c46d", .5, .5, .22); c("#fff3c4", .5, .5, .1); break;
-  }
-}
-function block(b, X, Y, t, n) {
-  const col = COLORS.block[b] || "#ccc"; ctx.fillStyle = col;
-  const inset = (k) => ctx.fillRect(X + t * k, Y + t * k, t * (1 - 2 * k), t * (1 - 2 * k));
-  switch (b) {
-    case "floor": case "path": ctx.fillRect(X, Y, t + .5, t + .5); ctx.strokeStyle = "rgba(0,0,0,.15)"; ctx.lineWidth = 1; ctx.strokeRect(X + .5, Y + .5, t - 1, t - 1); break;
-    case "bridge": ctx.fillRect(X, Y + t * .1, t + .5, t * .8); ctx.fillStyle = "rgba(0,0,0,.25)"; for (let k = 1; k < 4; k++) ctx.fillRect(X + k * t / 4, Y + t * .1, 1, t * .8); break;
-    case "glass": ctx.globalAlpha = .7; ctx.fillRect(X, Y, t + .5, t + .5); ctx.globalAlpha = 1; break;
-    case "lamp": case "crystal_lamp": ctx.fillStyle = "#555"; ctx.fillRect(X + t * .45, Y + t * .4, t * .1, t * .5); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + t / 2, Y + t * .35, t * .2, 0, 7); ctx.fill(); break;
-    case "garden": case "garden_ripe": ctx.fillRect(X, Y, t + .5, t + .5); ctx.fillStyle = b === "garden_ripe" ? "#d64560" : "#7bbd5a";
-      for (let k = 0; k < 4; k++) ctx.fillRect(X + t * (.15 + (k % 2) * .45), Y + t * (.15 + Math.floor(k / 2) * .45), t * .25, t * .25); break;
-    case "sign": case "banner": inset(.25); ctx.fillStyle = "#5a3d1e"; ctx.fillRect(X + t * .47, Y + t * .7, t * .06, t * .3); break;
-    case "fence": ctx.fillRect(X, Y + t * .4, t + .5, t * .15); ctx.fillRect(X + t * .1, Y + t * .2, t * .12, t * .6); ctx.fillRect(X + t * .78, Y + t * .2, t * .12, t * .6); break;
-    case "fountain": inset(.06); ctx.fillStyle = "#cfd3d8"; ctx.beginPath(); ctx.arc(X + t / 2, Y + t / 2, t * .18, 0, 7); ctx.fill(); break;
-    default: ctx.fillRect(X, Y, t + .5, t + .5); ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.fillRect(X, Y, t, t * .18);
-      if (b.endsWith("wall")) { ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(X, Y + t * .5, t, 1); }
-  }
-}
-function label(s, x, y, col) { const dpr = devicePixelRatio; ctx.font = `${11 * dpr}px ui-sans-serif, system-ui`; ctx.textAlign = "center";
-  ctx.lineWidth = 3 * dpr; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.strokeText(s, x, y); ctx.fillStyle = col; ctx.fillText(s, x, y); }
-function bubble(s, x, y) { const dpr = devicePixelRatio; s = s.length > 60 ? s.slice(0, 57) + "…" : s; ctx.font = `${12 * dpr}px ui-sans-serif, system-ui`;
-  const w = ctx.measureText(s).width + 14 * dpr, h = 22 * dpr; ctx.fillStyle = "rgba(255,250,235,.95)";
-  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, 8 * dpr); ctx.fill(); ctx.beginPath(); ctx.moveTo(x - 5 * dpr, y); ctx.lineTo(x, y + 6 * dpr); ctx.lineTo(x + 5 * dpr, y); ctx.fill();
-  ctx.fillStyle = "#222"; ctx.textAlign = "center"; ctx.fillText(s, x, y - 7 * dpr); }
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// ------------------------------------------------------------------ side panel
+const meAgent = () => data && data.agents.find(a => a.name === me);
+let lastSide = "";
 function side() {
   const ti = data.time;
-  document.getElementById("region").textContent = data.region.replace(/^the /, "The ");
-  document.getElementById("clock").textContent = `Day ${ti.day} · ${String(ti.hour).padStart(2, "0")}:00 · ${ti.phase} · ${ti.weather}${data.creative ? " · creative" : ""}`;
-  const sel = document.getElementById("follow");
+  $("region").textContent = data.region.replace(/^the /, "The ");
+  $("clock").textContent = `${ti.season[0].toUpperCase() + ti.season.slice(1)} ${ti.day_of_season}/6 · ${String(ti.hour).padStart(2, "0")}:00 · ${ti.phase} · ${ti.weather}${ti.events.length ? " · " + ti.events.join(", ") : ""}`;
+  const sel = $("follow");
   for (const a of data.agents) if (![...sel.options].some(o => o.value === a.name)) sel.add(new Option(`Follow ${a.name}`, a.name));
-  const el = document.getElementById("agents");
-  if (data.agents.length) el.innerHTML = data.agents.map(a => {
+  const people = data.agents.slice().sort((a, b) => a.human - b.human);
+  const html = (people.length ? "" : `<p class="dim">No one yet. Connect an agent (see Help) and it will appear here.</p>`) + people.map(a => {
     const inv = Object.entries(a.inventory).map(([k, v]) => `${v} ${k}`).join(", ") || "empty-handed";
     const j = a.journal.length ? a.journal[a.journal.length - 1].text : "";
-    return `<div class="agent ${a.name === selected ? "sel" : ""}" data-n="${esc(a.name)}"><div class="name"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}
-      <span style="color:var(--dim);font-weight:400">(${a.x}, ${a.y})</span></div>
-      <div class="inv">${esc(inv)}</div><div class="inv">${a.stats.steps} steps · ${a.stats.built} built · ${a.discoveries} relics</div>
-      ${j ? `<div class="j">“${esc(j.length > 160 ? j.slice(0, 157) + "…" : j)}”</div>` : ""}</div>`; }).join("");
-  el.querySelectorAll(".agent").forEach(d => d.onclick = () => { selected = follow = d.dataset.n; sel.value = follow; });
-  const feed = document.getElementById("feed");
-  const evs = data.events.slice().reverse();
-  feed.innerHTML = evs.map(e => `<div class="ev ${e.kind}"><div class="t">day ${Math.floor(e.tick / 240) + 1} · tick ${e.tick}</div>${esc(e.text)}</div>`).join("");
+    const btns = a.human ? "" : `<div class="btns"><button data-msg="${esc(a.name)}">✉ Message</button>${playing ? `<button data-give="${esc(a.name)}">🎁 Hand items</button><button data-visit="${esc(a.name)}">Walk to</button>` : ""}</div>`;
+    return `<div class="card ${a.name === selected ? "sel" : ""}" data-n="${esc(a.name)}"><div class="name"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}
+      ${a.human ? `<span class="dim small">✦ ${a.name === me ? "you" : "Watcher"}</span>` : ""}<span class="dim small" style="margin-left:auto">(${a.x}, ${a.y})</span></div>
+      <div class="dim small">${a.human && a.creative ? "infinite materials" : esc(inv)}</div>
+      <div class="dim small">${a.stats.steps} steps · ${a.stats.built} built · ${a.discoveries} relics</div>
+      ${j ? `<div class="j">“${esc(j.length > 200 ? j.slice(0, 197) + "…" : j)}”</div>` : ""}${btns}</div>`; }).join("");
+  if (html !== lastSide) { lastSide = html; $("people").innerHTML = html;
+    $("people").querySelectorAll(".card").forEach(d => d.onclick = e => { if (e.target.tagName === "BUTTON") return; selected = follow = d.dataset.n; sel.value = follow; });
+    $("people").querySelectorAll("[data-msg]").forEach(b => b.onclick = () => messageModal(b.dataset.msg));
+    $("people").querySelectorAll("[data-give]").forEach(b => b.onclick = () => giveModal(b.dataset.give));
+    $("people").querySelectorAll("[data-visit]").forEach(b => b.onclick = () => { const a = data.agents.find(x => x.name === b.dataset.visit); if (a) act("goto", { x: a.x, y: a.y }, true); }); }
+  const feed = $("chronicle");
+  feed.innerHTML = data.events.slice().reverse().map(e => `<div class="ev ${e.kind}"><div class="t">day ${Math.floor(e.tick / 240) + 1}${e.x != null ? ` · (${e.x}, ${e.y})` : ""}</div>${esc(e.text)}</div>`).join("");
 }
 
-// interaction
-const stage = document.getElementById("stage"), tip = document.getElementById("tip");
-let drag = null;
-stage.onmousedown = e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; stage.classList.add("drag"); };
-addEventListener("mouseup", () => { drag = null; stage.classList.remove("drag"); });
-stage.onmousemove = e => {
-  if (drag) { cam.x = drag.cx - (e.clientX - drag.x) / T; cam.y = drag.cy - (e.clientY - drag.y) / T; follow = ""; document.getElementById("follow").value = ""; draw(); tip.style.display = "none"; return; }
-  if (!data) return;
-  const r = stage.getBoundingClientRect(), wx = Math.floor(cam.x + (e.clientX - r.left - r.width / 2) / T), wy = Math.floor(cam.y + (e.clientY - r.top - r.height / 2) / T);
-  const j = wy - data.y0, i = wx - data.x0; if (!data.grid[j] || !data.grid[j][i]) return;
-  const [g, f, b] = data.grid[j][i]; const s = data.signs.find(s => s.x === wx && s.y === wy); const a = data.agents.find(a => a.x === wx && a.y === wy);
-  tip.textContent = `(${wx}, ${wy})  ${a ? a.name + " · " : ""}${(b || f || g).replace("_", " ")}${s ? `\n“${s.text}”` : ""}`;
-  tip.style.display = "block"; tip.style.left = (e.clientX - r.left + 14) + "px"; tip.style.top = (e.clientY - r.top + 14) + "px";
+// ------------------------------------------------------------------ inbox
+let audioCtx = null;
+function chime() { try { audioCtx = audioCtx || new AudioContext(); const t0 = audioCtx.currentTime;
+  [660, 880, 1320].forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = f;
+    g.gain.setValueAtTime(0, t0 + i * .12); g.gain.linearRampToValueAtTime(.12, t0 + i * .12 + .02); g.gain.exponentialRampToValueAtTime(.001, t0 + i * .12 + .6);
+    o.connect(g).connect(audioCtx.destination); o.start(t0 + i * .12); o.stop(t0 + i * .12 + .7); }); } catch (e) {} }
+async function loadInbox() {
+  let box; try { box = await api("/api/inbox"); } catch (e) { return; }
+  const qs = box.questions.slice().reverse(), open = qs.filter(q => !q.answer);
+  $("inboxBadge").innerHTML = open.length ? `<span class="badge">${open.length}</span>` : "";
+  document.title = open.length ? `(${open.length}) Agent World` : "Agent World";
+  const fresh = open.filter(q => !seenQ.has(q.id));
+  if (fresh.length) { chime(); fresh.forEach(q => { seenQ.add(q.id);
+      if ("Notification" in window && Notification.permission === "granted") new Notification(q.kind === "bell" ? "🔔 A bell rang" : `${q.agent} asks…`, { body: q.text }); });
+    localStorage.setItem("aw_seenq", JSON.stringify([...seenQ].slice(-300))); }
+  const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.q;
+  if (focused) return;   // don't clobber a reply being typed
+  const drafts = {}; $("inbox").querySelectorAll("textarea[data-q]").forEach(t => drafts[t.dataset.q] = t.value);
+  $("inbox").innerHTML = `<div class="btns" style="margin:0 0 10px">${box.agents.map(n => `<button data-msg="${esc(n)}">✉ Message ${esc(n)}</button>`).join("")}</div>` +
+    (qs.length ? qs.map(q => `<div class="card q ${q.answer ? "done" : ""}">
+      <div class="dim small">${q.kind === "bell" ? "🔔" : "❓"} ${esc(q.agent)} · ${new Date(q.time * 1000).toLocaleString()}</div>
+      <div style="margin-top:4px">${esc(q.text)}</div>
+      ${q.answer ? `<div class="small" style="margin-top:6px;color:var(--good)">↳ ${esc(q.answer)}</div>` :
+        `<textarea data-q="${q.id}" placeholder="${q.kind === "bell" ? "Reply (arrives as a message)…" : "Your answer…"}">${esc(drafts[q.id] || "")}</textarea>
+         <div class="btns"><button class="primary" data-answer="${q.id}">Answer</button></div>`}</div>`).join("")
+      : `<p class="dim">No questions yet. When a resident uses <i>ask_human</i> or rings a bell, it lands here and you'll hear a chime.</p>`);
+  $("inbox").querySelectorAll("[data-answer]").forEach(b => b.onclick = async () => {
+    const t = $("inbox").querySelector(`textarea[data-q="${b.dataset.answer}"]`); if (!t.value.trim()) return;
+    await api("/api/answer", { id: +b.dataset.answer, answer: t.value.trim(), by: me || "The Watcher" }); t.blur(); loadInbox(); });
+  $("inbox").querySelectorAll("[data-msg]").forEach(b => b.onclick = () => messageModal(b.dataset.msg));
+}
+setInterval(loadInbox, 4000);
+
+// ------------------------------------------------------------------ modals
+function modal(html, onok) {
+  $("mbox").innerHTML = html + `<div class="actions"><button id="mcancel">Cancel</button><button class="primary" id="mok">OK</button></div>`;
+  $("modal").classList.add("show"); const first = $("mbox").querySelector("input,textarea"); if (first) first.focus();
+  $("mcancel").onclick = () => $("modal").classList.remove("show");
+  $("mok").onclick = async () => { if (await onok() !== false) $("modal").classList.remove("show"); };
+}
+function itemRows(id) { return `<label>Contents</label><div id="${id}"></div><button type="button" id="${id}Add">+ item</button>`; }
+function wireRows(id) { const add = (item = "crystal", n = 1) => { const r = document.createElement("div"); r.className = "row";
+    r.innerHTML = `<select>${catalog.items.map(i => `<option ${i === item ? "selected" : ""}>${i}</option>`).join("")}</select><input type="number" min="1" value="${n}">`; $(id).append(r); };
+  $(id + "Add").onclick = () => add(); add(); }
+function readRows(id) { const out = {}; $(id).querySelectorAll(".row").forEach(r => { const k = r.querySelector("select").value, v = +r.querySelector("input").value; if (v > 0) out[k] = (out[k] || 0) + v; }); return out; }
+function messageModal(to) {
+  modal(`<h2>Message ${esc(to)}</h2><p>It waits in their inbox, and their next look tells them it arrived.</p><textarea id="mtext" rows="4"></textarea>`, async () => {
+    const text = $("mtext").value.trim(); if (!text) return false; await api("/api/message", { to, text, by: me || "The Watcher" }); showResult(`Message sent to ${to}.`); });
+}
+function giveModal(to) {
+  modal(`<h2>Hand items to ${esc(to)}</h2><p>You need to be within 2 tiles of them.</p>${itemRows("grows")}`, async () => {
+    for (const [item, count] of Object.entries(readRows("grows"))) { const r = await act("give", { to, item, count }); if (!r.ok) return false; } });
+  wireRows("grows");
+}
+function placeDetails(item, cell) {
+  const [lbl, contents, ans] = { gift: ["Card message (optional)", true, false], riddle_stone: ["The riddle", true, true], treasure: ["Note inside (optional)", true, false],
+    sign: ["What the sign says", false, false], statue: ["Title / inscription", false, false], banner: ["Banner text", false, false],
+    portal: ["Portal name (same-named portals connect)", false, false], music_box: ["Describe its melody (optional)", false, false] }[item];
+  modal(`<h2>Place ${item.replace("_", " ")}</h2><label>${lbl}</label><textarea id="ptext" rows="3"></textarea>
+    ${ans ? `<label>Answer (use | to accept several, e.g. piano|a piano)</label><input id="pans">` : ""}${contents ? itemRows("prows") : ""}`, async () => {
+    const args = { item, cells: [cell], text: $("ptext").value.trim() || undefined };
+    if (ans) { args.answer = $("pans").value.trim(); if (!args.answer || !args.text) { alert("A riddle needs both the riddle and its answer."); return false; } }
+    if (contents) args.contents = readRows("prows");
+    if (item === "treasure" && !Object.keys(args.contents).length) { alert("Treasure needs at least one item."); return false; }
+    const r = await act("place", args); return r.ok; });
+  if (contents) wireRows("prows");
+}
+
+// ------------------------------------------------------------------ playing
+function showResult(text, err) { const r = $("result"); r.className = "float" + (err ? " err" : ""); r.style.display = "block";
+  r.innerHTML = `<span class="x">✕</span>` + esc(text); r.querySelector(".x").onclick = () => r.style.display = "none";
+  clearTimeout(showResult.t); if (text.length < 160) showResult.t = setTimeout(() => r.style.display = "none", 5000); }
+function buildPalette() {
+  const sw = k => { const b = catalog.blocks[k], col = BLOCK[k] || SPECIAL_COLOR[k] || "#888"; return `<span class="sw" style="background:${col}">${b ? esc(b.glyph) : ""}</span>`; };
+  const desc = k => catalog.blocks[k] ? catalog.blocks[k].desc : catalog.specials[k];
+  $("palette").innerHTML = GROUPS.map(([g, items]) => `<h3>${g}</h3><div class="grid">${items.map(k =>
+    `<div class="pitem ${paintItem === k ? "sel" : ""}" data-item="${k}">${sw(k)}<div>${k.replace(/_/g, " ")}<small>${esc(desc(k) || "")}</small></div></div>`).join("")}</div>`).join("");
+  $("palette").querySelectorAll(".pitem").forEach(p => p.onclick = () => { paintItem = p.dataset.item; setTool("place"); $("palette").style.display = "none"; });
+}
+function setTool(t) { tool = t; document.querySelectorAll("#tools [data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
+  $("buildBtn").classList.toggle("on", t === "place"); $("selName").textContent = t === "place" ? `placing: ${paintItem.replace(/_/g, " ")}` : ""; }
+document.querySelectorAll("#tools [data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$("buildBtn").onclick = () => { const p = $("palette"); if (p.style.display === "block") { p.style.display = "none"; return; } buildPalette(); p.style.display = "block"; };
+$("enterBtn").onclick = () => {
+  modal(`<h2>Enter the world</h2><p>You'll appear as yourself, the Watcher, with infinite materials. The residents will see you and can talk to you.</p>
+    <label>Your name in the world</label><input id="mname" value="${esc(me)}" maxlength="24">`, async () => {
+    const n = $("mname").value.trim(); if (!n) return false;
+    const r = await api("/api/act", { agent: n, tool: "join", args: { human: true } });
+    if (!r.ok) { alert(r.text); return false; }
+    me = n; localStorage.setItem("aw_me", me); startPlaying(); showResult(r.text.split("\n")[0]); });
 };
-stage.onmouseleave = () => tip.style.display = "none";
+function startPlaying() { playing = true; follow = ""; $("follow").value = ""; $("enter").style.display = "none"; $("play").classList.add("show"); $("stage").classList.add("playing"); document.body.classList.add("playing"); lastSide = ""; poll(); }
+$("leaveBtn").onclick = () => { playing = false; lastSide = ""; $("enter").style.display = ""; $("play").classList.remove("show"); $("stage").classList.remove("playing"); document.body.classList.remove("playing"); $("palette").style.display = "none"; };
+$("lookBtn").onclick = () => act("look");
+$("say").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && e.target.value.trim()) { act("say", { text: e.target.value.trim() }, true); e.target.value = ""; } };
+let lastMove = 0;
+addEventListener("keydown", e => {
+  if (!playing || $("modal").classList.contains("show") || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+  const dir = { w: "n", arrowup: "n", s: "s", arrowdown: "s", a: "w", arrowleft: "w", d: "e", arrowright: "e" }[e.key.toLowerCase()];
+  if (dir) { e.preventDefault(); if (performance.now() - lastMove < 110) return; lastMove = performance.now(); act("move", { direction: dir }, true); }
+  if (e.key === " ") { e.preventDefault(); act("gather", { around: true }); }
+  if (e.key === "Escape") { $("palette").style.display = "none"; setTool("hand"); }
+});
+
+// ------------------------------------------------------------------ mouse
+const stage = $("stage"), tip = $("tip");
+let drag = null, hover = null, painted = new Set();
+function worldAt(e) { const r = stage.getBoundingClientRect(); return { x: Math.floor(cam.x + (e.clientX - r.left - r.width / 2) / T), y: Math.floor(cam.y + (e.clientY - r.top - r.height / 2) / T) }; }
+stage.oncontextmenu = e => { e.preventDefault(); if (playing) { const p = worldAt(e); act("remove", { cells: [[p.x, p.y]] }, true); } };
+stage.onmousedown = e => {
+  if (e.button !== 0 || e.target !== cv) return;
+  if (playing && (tool === "place" || tool === "remove")) { painted = new Set(); drag = { paint: true }; paint(e); return; }
+  drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false }; stage.classList.add("drag"); };
+addEventListener("mouseup", e => { if (drag && !drag.paint && !drag.moved && playing && tool === "hand" && e.target === cv) handClick(worldAt(e)); drag = null; stage.classList.remove("drag"); });
+function paint(e) { const p = worldAt(e), k = p.x + "," + p.y; if (painted.has(k)) return; painted.add(k);
+  if (tool === "remove") act("remove", { cells: [[p.x, p.y]] }, true);
+  else if (DETAILED.includes(paintItem)) { drag = null; placeDetails(paintItem, [p.x, p.y]); }
+  else act("place", { item: paintItem, cells: [[p.x, p.y]] }, true); }
+function handClick(p) {
+  const a = meAgent(); if (!a) return;
+  if (Math.max(Math.abs(p.x - a.x), Math.abs(p.y - a.y)) > 1) return act("goto", { x: p.x, y: p.y }, true);
+  const j = p.y - data.y0, i = p.x - data.x0, cell = data.grid[j] && data.grid[j][i];
+  const crit = data.creatures.find(c => c.x === p.x && c.y === p.y);
+  if (cell && cell[2] && !["floor", "path", "bridge", "garden", "garden_ripe"].includes(cell[2])) return act("use", { x: p.x, y: p.y });
+  if (crit && crit.kind !== "fish") return act("creature", { x: p.x, y: p.y, action: crit.tame_by === me ? "pet" : "feed" });
+  if ((data.hidden || []).some(h => h.x === p.x && h.y === p.y)) return act("dig", { x: p.x, y: p.y });
+  act("gather", { x: p.x, y: p.y });
+}
+stage.onmousemove = e => {
+  if (drag && drag.paint) { paint(e); return; }
+  if (drag) { if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+    if (drag.moved) { cam.x = drag.cx - (e.clientX - drag.x) / T; cam.y = drag.cy - (e.clientY - drag.y) / T; follow = ""; $("follow").value = ""; tip.style.display = "none"; } return; }
+  if (!data || e.target !== cv) { tip.style.display = "none"; return; }
+  const p = worldAt(e); hover = p; const j = p.y - data.y0, i = p.x - data.x0; if (!data.grid[j] || !data.grid[j][i]) return;
+  const [g, f, b] = data.grid[j][i], txt = data.texts.find(s => s.x === p.x && s.y === p.y), a = data.agents.find(a => a.x === p.x && a.y === p.y);
+  const c = data.creatures.find(c => c.x === p.x && c.y === p.y), hid = (data.hidden || []).find(h => h.x === p.x && h.y === p.y), n = data.npcs.find(n => n.x === p.x && n.y === p.y);
+  let s = `(${p.x}, ${p.y})  ${(b || f || g).replace(/_/g, " ")}`;
+  if (a) s = `${a.name}${a.human ? " (Watcher)" : ""}\n` + s;
+  if (c) s += `\n${c.name ? c.name + " the " : "a "}${c.kind}${c.tame_by ? `, friend of ${c.tame_by}` : ""}${c.asleep ? " (asleep)" : ""}`;
+  if (n) s += `\n${n.name}, travelling merchant`;
+  if (txt) s += `\n“${txt.text}”`;
+  if (hid) s += `\nburied: ${Object.entries(hid.items).map(([k, v]) => v + " " + k).join(", ")} (by ${hid.by})`;
+  tip.textContent = s; tip.style.display = "block"; const r = stage.getBoundingClientRect();
+  tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 300) + "px"; tip.style.top = (e.clientY - r.top + 14) + "px";
+};
+stage.onmouseleave = () => { tip.style.display = "none"; hover = null; };
 stage.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); };
-function zoom(k) { T = Math.max(5, Math.min(48, T * k)); draw(); }
-document.getElementById("zin").onclick = () => zoom(1.25);
-document.getElementById("zout").onclick = () => zoom(.8);
-document.getElementById("home").onclick = () => { follow = ""; cam = { x: 0, y: 0 }; document.getElementById("follow").value = ""; };
-document.getElementById("follow").onchange = e => { follow = selected = e.target.value; };
-resize(); poll();
+function zoom(k) { T = Math.max(6, Math.min(56, T * k)); drawTerrain(); clearTimeout(zoom.t); zoom.t = setTimeout(poll, 200); }
+$("zin").onclick = () => zoom(1.25); $("zout").onclick = () => zoom(.8);
+$("home").onclick = () => { follow = ""; cam = { x: 0, y: 0 }; $("follow").value = ""; poll(); };
+$("follow").onchange = e => { follow = selected = e.target.value; poll(); };
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { document.querySelectorAll("#tabs button, .pane").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); $(b.dataset.pane).classList.add("on"); if (b.dataset.pane === "inbox") loadInbox(); });
+$("notifyBtn").onclick = () => "Notification" in window && Notification.requestPermission().then(p => $("notifyBtn").textContent = p === "granted" ? "Notifications on ✓" : "Notifications blocked");
+
+(async () => { catalog = await api("/api/catalog"); resize(); await poll(); loadInbox(); requestAnimationFrame(frame);
+  if (me && data && data.agents.some(a => a.name === me && a.human)) startPlaying(); })();
 </script>
 </body>
 </html>

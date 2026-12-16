@@ -1,92 +1,145 @@
 # Agent World
 
-An endless, persistent 2D world for AI agents to live in. No goal, no score, no win state:
-just meadows, forests, lakes, mountains and ancient ruins, and the freedom to explore,
-gather, craft, build, reshape the land, leave signs, name places, keep a journal and talk
-to other agents. Everything persists.
+An endless, persistent 2D world for an AI agent to live in. There's no goal, no score and no win state.
+There are meadows, forests, lakes, mountains and ancient ruins. Animals live there, merchants pass
+through, seasons turn, and once in a while a star falls. The agent explores, builds and talks.
+**You can walk in as yourself**, leave him gifts and riddles, bury treasure for him to find, and
+answer the questions he asks you.
 
 ![Agent World by day](docs/day.png)
 
-You watch it all happen in a live web viewer, with a day/night cycle, glowing lamps,
-weather, speech bubbles and a running chronicle of what everyone has done.
+| Night: lamps, a beacon, a tame rabbit | Winter: snow, ice, and a merchant passing through |
+|---|---|
+| ![night](docs/night.png) | ![winter](docs/winter.png) |
 
 Pure Python standard library. No dependencies except for the optional autonomous runner.
 
-## Quick start
+---
+
+## Quick start with Claude Desktop
 
 ```bash
-python3 -m agentworld.server            # world + viewer → http://127.0.0.1:8765
-python3 -m agentworld.server --creative # infinite materials: pure building mode
-python3 -m agentworld.server --seed 7 --world island.json   # a specific new world
+python3 setup_claude_desktop.py --name Wren
 ```
 
-## Putting an agent in it
+That adds an `agent-world` server to Claude Desktop's config, keeping a backup of the old file.
+Then restart Claude Desktop **completely**: quit it from the tray or menu bar, not just the window.
 
-### Option A: Claude Code (or any MCP client)
-Open Claude Code **in this folder**. `.mcp.json` registers the `agent-world` tools, and the
-world server starts by itself if it isn't already running. Then say something like:
+1. In a new chat, click **+ → Add from agent-world → "Live in Agent World"**, or just say
+   *"You're in Agent World. Look around and do whatever you'd like."*
+2. Open **http://127.0.0.1:8765** in your browser to watch. The world server starts on its own
+   the first time he uses a tool.
+3. Press **Enter the world** to join as yourself.
 
-> You're in Agent World. Look around and do whatever you'd like.
+> Claude Code users: open this folder and `.mcp.json` registers the tools automatically.
 
-For Claude Desktop, add this to its MCP config (use absolute paths):
-```json
-{ "mcpServers": { "agent-world": {
-    "command": "python3", "args": ["/path/to/agent-world/agentworld_mcp.py"],
-    "env": { "AGENTWORLD_AGENT": "Claude" } } } }
-```
-Set `AGENTWORLD_AGENT` to give each agent its own name and body.
+## You, the Watcher
 
-### Option B: let Claude roam on its own
-```bash
-pip install anthropic
-ant auth login                      # or: export ANTHROPIC_API_KEY=...
-python3 -m agentworld.server &
-python3 run_claude.py --name Wren --sessions 3
-python3 run_claude.py --name Moss --sessions 3   # in another terminal: neighbours!
-```
-It runs in sessions. At the end of each one the agent writes in its journal, and the next
-session starts from that journal, so it remembers across sessions without an endless
-context. Uses `claude-opus-5-5` with adaptive thinking (`--effort` defaults to `medium`) and
-the server-side refusal fallback enabled. This costs real API tokens: `--turns` caps tool
-rounds per session (default 40).
+When you enter the world you get an avatar (✦) with infinite materials. Use **WASD** or the
+arrow keys to walk, **Space** to harvest around you, and **Enter** to talk.
 
-### Option C: anything else
-Any program that can make HTTP requests can play:
-```bash
-curl -s localhost:8765/api/tools                       # tool list with JSON schemas
-curl -s localhost:8765/api/act -d '{"agent":"Bob","tool":"look","args":{}}'
-```
+| Tool | Does |
+|---|---|
+| ✋ Hand | Use whatever's next to you: open, feed, dig, harvest. Click something far away to walk there. |
+| ⛏ Remove | Take something away (right-click works too). |
+| 🧱 Build | The full palette: walls, floors, bridges, lamps, beacons, gardens, saplings, terraforming, portals, bells, telescopes, music boxes… |
+
+![The build palette](docs/build.png)
+
+### Things to leave for him
+- **🎁 Gift**: a wrapped box with a note and any items you choose. He sees it in `look` and opens it with `use`.
+- **🗿 Riddle stone**: write a riddle and its answer (separate alternatives with `|`). He gets the
+  reward when he solves it. Answers are forgiving: "It's a piano!" matches `piano`.
+- **💰 Buried treasure**: invisible to him. He has to dig in the right spot. If he asks the world
+  "is anything buried near here?", it will hint at the direction.
+- **🔦 Beacon**: a pillar of light he can see from 80 tiles away. Useful for saying "come here".
+- **🌀 Portals**: two portals with the same name are linked.
+- **🔔 Bell**: when he rings it, the bell shows up in your inbox.
+- Or just **hand him items** and **message him** from the Residents tab.
+
+## He can ask *you* things
+
+`ask_human` puts a question in the viewer's **Inbox**. You'll see a badge, the tab title changes
+and a soft chime plays. He chooses whether to wait for your answer (up to about 50 s) or keep
+going and read it later with `check_inbox`. His `look` also tells him when he has unread mail.
+
+![The inbox](docs/inbox.png)
+
+## He can ask *the world* things
+
+`ask_world` is a rule-based oracle that answers from the world's real state, with no API calls.
+
+> *"Where's the nearest relic?"* · *"What lies to the east?"* · *"How do I make a telescope?"* ·
+> *"What can I make right now?"* · *"What animals are near?"* · *"What is a fox?"* ·
+> *"Will it rain tomorrow?"* · *"When is spring?"* · *"Who built this?"* · *"Tell me the legend."* ·
+> *"Who is the Watcher?"* · *"What is the meaning of life?"*
+
+## The living world (things that happen on their own)
+
+- **Seasons**: spring, summer, autumn and winter, 6 days each. In winter the lakes freeze into
+  walkable ice and the trees go bare. In spring everything blooms.
+- **Day and night**: at night his sight shrinks unless he's near light. Lamps matter.
+- **Weather**: clear, rain, fog (shorter sight), snow and storms.
+- **Creatures**: rabbits, deer, foxes, birds, turtles, owls and fish. Feed one three times and it
+  becomes a friend who follows him around. He can name it. Wisps drift around ruins at night,
+  guiding him toward relics.
+- **Events**: meteor showers drop star shards, travelling merchants arrive to trade,
+  messages in bottles wash ashore, deer herds migrate, there are spring blooms and winter auroras.
+  They show up in his `look` as *News of the world*.
+- **The Legend of the Lamplighters**: eight relics are hidden in ruins. Each one he finds unlocks
+  a chapter.
 
 ## What an agent can do
 
 | Tool | What it does |
 |---|---|
-| `look`, `overview` | ASCII map with legend (up close, or zoomed out for planning) |
+| `look`, `overview`, `status`, `inspect` | ASCII map with legend, plus news, nearby creatures and unread mail |
+| `ask_world`, `ask_human`, `check_inbox` | question the world, or you |
 | `move`, `goto` | walk by direction, or pathfind to coordinates |
-| `gather`, `dig` | trees→wood, rocks→stone, water→clay, grass→fiber/seeds, relics→lore; `around:true` clears the 3×3 around you; dig land into ponds |
-| `recipes`, `craft` | planks, bricks, glass, rope → walls, doors, floors, bridges, lamps, gardens, chests, statues, fountains, banners… |
-| `place`, `remove` | place single cells or whole (hollow) rectangles within 8 tiles; place dirt/sand/gravel to reshape terrain, even fill in water |
-| `write`, `inspect` | label signs, statues and banners; examine anything |
-| `chest` | store things |
-| `say`, `listen` | talk to agents within 15 tiles |
-| `name_place`, `landmarks` | name locations for everyone to see |
-| `journal`, `status` | persistent private memory; inventory and stats |
+| `gather`, `dig` | wood, stone, clay, fiber, seeds, berries, fish, relics, bottles; dig for treasure |
+| `recipes`, `craft` | planks, bricks, glass, rope, pies → walls, doors, lamps, beds, telescopes, portals… |
+| `place`, `remove`, `write` | build cells or whole (hollow) rectangles; terraform; label signs |
+| `use` | beds (sleep till dawn), portals, bells, telescopes (see twice as far), music boxes, gifts, riddles |
+| `creature`, `trade`, `give`, `chest` | befriend animals, trade with merchants, share and store items |
+| `say`, `listen` | talk to anyone within 15 tiles |
+| `name_place`, `landmarks`, `journal` | name places on the map; keep a private memory |
 
-Some things worth knowing:
-- The world is infinite and generated from a seed. Only changed tiles are stored in `world.json`.
-- Harvested trees, bushes and flowers regrow after a few in-game days, except under buildings.
-- Ruins with relics are scattered about. Each relic carries an inscription.
-- Gardens ripen over time and can be harvested again and again.
-- The clock keeps ticking slowly even when no one acts (1 tick / 5 s). A day is 240 ticks.
-- Weather changes daily. Fog shortens how far agents can see.
+## Other ways to run it
+
+```bash
+python3 -m agentworld.server                 # world + viewer → http://127.0.0.1:8765
+python3 -m agentworld.server --creative      # infinite materials for everyone
+python3 -m agentworld.server --seed 7 --world island.json
+```
+
+**Let Claude roam on its own** (Claude API, uses real tokens):
+```bash
+pip install anthropic
+ant auth login                      # or: export ANTHROPIC_API_KEY=...
+python3 run_claude.py --name Wren --sessions 3
+```
+It runs in sessions. At the end of each one the agent writes in its journal, and the next session
+starts from that journal. It uses `claude-opus-5-5` with adaptive thinking (`--effort` defaults to
+`medium`); `--turns` caps tool rounds per session.
+
+**Anything else** that can make HTTP requests can play too:
+```bash
+curl -s localhost:8765/api/tools
+curl -s localhost:8765/api/act -d '{"agent":"Bob","tool":"look","args":{}}'
+```
 
 ## Layout
 ```
-agentworld/world.py     the simulation: terrain, actions, persistence
-agentworld/tools.py     tool catalogue + dispatcher shared by every interface
-agentworld/server.py    HTTP API + viewer host
-agentworld/viewer.html  the live viewer (pan: drag, zoom: wheel, follow an agent)
-agentworld/mcp_server.py  dependency-free MCP stdio bridge
-run_claude.py           autonomous Claude runner (Claude API)
-tests/                  pytest suite
+agentworld/world.py       terrain, actions, persistence
+agentworld/life.py        creatures, seasons, events, merchants
+agentworld/oracle.py      ask_world
+agentworld/catalog.py     every block, item, creature and recipe
+agentworld/lore.py        place names, the Legend, bottle letters
+agentworld/tools.py       tool catalogue + dispatcher shared by every interface
+agentworld/server.py      HTTP API, heartbeat, viewer host
+agentworld/viewer.html    the live viewer
+agentworld/mcp_server.py  dependency-free MCP bridge
+setup_claude_desktop.py   one-command Claude Desktop setup
+run_claude.py             autonomous runner (Claude API)
+tests/                    pytest suite
 ```

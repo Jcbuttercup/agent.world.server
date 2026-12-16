@@ -39,6 +39,7 @@ def test_full_loop():
     assert act(w, "name_place", name="First Grove")[0]
     assert act(w, "say", text="hi")[0]
     # persistence
+    w.save()
     w2 = World(path)
     assert w2.agents["Tester"]["journal"] and "First Grove" in w2.landmarks
     assert w2.seed == 1234
